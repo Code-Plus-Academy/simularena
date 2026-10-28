@@ -1,0 +1,869 @@
+Biological Simulation Specification — Phase 1: Cell Cycle & Mitosis
+Document status: Phase 1 of 3. This phase covers the mammalian/human cell cycle and the complete mitotic division (interphase through cytokinesis) at the depth needed for a 3D simulation spec. Meiosis, Prophase I, crossing-over, human oogenesis/spermatogenesis, the mitosis-vs-meiosis comparison, and the cross-cutting design layers (zoom architecture, labeling system, interaction taxonomy, failure states) are deferred to Phases 2 and 3 (see §12, Roadmap). Technology, engines, and rendering frameworks are intentionally not discussed anywhere in this document.
+
+How this maps to the 27-part output structure you specified: this file delivers parts of items 1–4, 9–11, 16–19, 25, and 27, scoped to mitosis only. Item numbers will be reconciled into one continuous document once Phases 2–3 exist.
+
+1. Executive Scientific Overview
+Mitosis is the nuclear-division mechanism by which a single eukaryotic cell produces two daughter nuclei with chromosome complements identical to the parent and to each other. In humans it occurs in essentially all proliferating somatic cell lineages — basal epidermis, gut crypt cells, hematopoietic progenitors, developing embryos, wound-healing tissue, and many others — but not in most terminally differentiated cells (mature neurons, cardiomyocytes), which sit permanently in G0.
+
+The core biological problem mitosis solves is exact, single-copy distribution of duplicated genetic material. A human somatic cell entering division has already doubled its DNA in the preceding S phase, producing 46 duplicated chromosomes, each made of two identical sister chromatids glued together by a protein complex called cohesin. Mitosis's entire job is to (1) organize those 46 duplicated chromosomes, (2) attach every sister chromatid pair to opposite poles of a bipolar spindle, (3) verify that attachment before committing, and (4) synchronously split every sister chromatid pair so each daughter cell receives exactly one copy of each of the 46 chromosomes.
+
+This is fundamentally a mechanical and regulatory problem as much as a genetic one: it is solved by a self-assembling microtubule machine (the spindle), a cohesive protein glue that is removed at one precise moment for the whole genome simultaneously, and a surveillance system (the spindle assembly checkpoint) that will not let that moment happen until every chromosome is correctly attached. Failure modes (chromosome mis-segregation, aneuploidy) are a major cause of miscarriage and are a hallmark of cancer, which is part of why this machinery is so heavily studied and so well characterized — the citations below draw substantially on cancer-cell and cell-cycle research even though this document is scoped to normal human somatic mitosis.
+
+2. Terminology Glossary (mitosis-relevant subset)
+Term	Definition	Common confusion this resolves
+Chromosome	A single, continuous DNA molecule plus its packaging proteins. Counted as one chromosome regardless of whether it has been replicated — replication does not create a second chromosome, it creates a second chromatid of the same chromosome.	"Duplicated chromosome" is still one chromosome, not two.
+Chromatid	One of the two identical DNA molecules present in a replicated chromosome. Before replication, a chromosome has one chromatid (itself). After replication, it has two, called sister chromatids, until they separate at anaphase — at which point each becomes its own chromosome.	A chromatid is not a category distinct from a chromosome; it becomes a chromosome the instant it separates from its sister.
+Sister chromatids	The two identical chromatids of one replicated chromosome, produced by S-phase replication and held together by cohesin.	Not to be confused with homologous chromosomes (see below) — sisters are identical copies from replication; homologs are the two different copies inherited from each parent.
+Homologous chromosomes ("homologs")	The two copies of a given chromosome an individual inherits, one from each biological parent (e.g., the two copies of chromosome 7). Similar but not identical (different alleles). Relevant to meiosis, not mitosis — included here to prevent the sister/homolog conflation that is the single most common student error.	Mitosis never pairs or separates homologs; it only ever separates sister chromatids.
+Centromere	The constricted chromosomal region where sister chromatids remain most tightly associated and where the kinetochore assembles. Defined epigenetically in humans by CENP-A–containing nucleosomes, not by a fixed DNA sequence.	Centromere ≠ kinetochore; the centromere is the DNA/chromatin locus, the kinetochore is the protein machine built on it.
+Kinetochore	A multiprotein structure built on the centromere of each sister chromatid that binds spindle microtubules and generates/transmits force. Each replicated chromosome has two kinetochores (one per sister chromatid), facing opposite directions.	Students often picture "one kinetochore per chromosome" — it is one per chromatid.
+Telomere	Protective repetitive-DNA/protein cap at each chromosome end.	—
+Chromatin	DNA plus its histone/non-histone packaging proteins, in any state of compaction (from loosely packed euchromatin to densely packed heterochromatin to fully condensed mitotic chromosomes). "Chromosome" and "chromatin" describe the same physical material at different compaction states.	A chromosome does not appear from nowhere in prophase — it is the same DNA that existed as diffuse chromatin all through interphase, now condensed.
+Ploidy	The number of complete chromosome sets. Human somatic cells are diploid (2n = 46, i.e., 23 pairs). Mitosis does not change ploidy.	—
+Cohesin	Ring-shaped SMC protein complex (SMC1, SMC3, RAD21/SCC1, SA1/SA2) that topologically links sister chromatids together from S phase until anaphase.	—
+Condensin (I and II)	SMC protein complexes (distinct from cohesin) that compact chromatin into the rod-shaped mitotic chromosome. Condensin II acts first, in the nucleus during prophase; condensin I gains access only after nuclear-envelope breakdown, in prometaphase.[^11]	Condensation and cohesion are two separate systems (condensin vs. cohesin), a very common point of student conflation.
+Spindle	The bipolar microtubule apparatus that segregates chromosomes, built from two centrosomes and three microtubule classes (see below).[^1]	—
+Astral microtubules	Spindle microtubules radiating outward from centrosomes toward the cell cortex; position and orient the whole spindle.[^1]	—
+Kinetochore microtubules	Spindle microtubules that attach end-on to kinetochores.[^1]	—
+Interpolar (polar) microtubules	Microtubules from opposite poles that overlap near the spindle equator and help push poles apart.	—
+APC/C (anaphase-promoting complex/cyclosome)	Master E3 ubiquitin ligase that triggers anaphase and mitotic exit by tagging securin and cyclin B for destruction, once activated by its cofactor Cdc20.[^6][^7]	—
+Separase	Protease that, once freed from its inhibitor securin, cleaves the cohesin ring, releasing sister chromatids.[^8]	—
+SAC (spindle assembly checkpoint)	Surveillance system that inhibits APC/C-Cdc20 as long as any kinetochore is unattached or under-tensioned, delaying anaphase.[^6]	—
+3. Cell-Cycle Foundation — Interphase
+Interphase is not "resting" — it is G1 (growth/decision), S (DNA replication), and G2 (final preparation), and it occupies roughly 90% of a typical proliferating human cell's cycle time.[^5]
+
+3.1 G1 phase
+The cell grows, synthesizes RNA/protein, and integrates external signals (growth factors, contact/density cues, nutrient status).
+Cyclin D–CDK4/6 and later cyclin E–CDK2 progressively hyperphosphorylate the retinoblastoma protein (Rb), releasing E2F transcription factors and driving expression of S-phase genes.
+Restriction point ("R point"): once a cell passes it, progression into S becomes independent of continued external growth-factor signaling — a genuine "point of no return" for that cycle.[^5][^13]
+Replication origins are "licensed" during G1: the origin recognition complex (ORC) plus Cdc6 and Cdt1 load the MCM2–7 helicase as an inactive double hexamer at thousands of origins, but the helicase is not yet activated. This licensing step is restricted to G1 specifically to prevent any origin from firing twice in one cycle (re-replication is prevented by licensing being blocked once S phase starts).
+What a chromosome looks like in G1: decondensed chromatin — a mix of euchromatin (transcriptionally active, loosely packed) and heterochromatin (compact, transcriptionally silent, includes centromeric and telomeric regions).[^4] Chromosomes are not visible as discrete rod-shaped bodies at this point; each chromosome is a single continuous chromatin fiber occupying its own "territory" within the nucleus, and it has exactly one chromatid.
+3.2 S phase — DNA replication and the origin of sister chromatids
+Licensed origins fire (activated by CDK2 and DDK/Cdc7 kinase activity), each becoming two bidirectional replication forks.
+Semiconservative replication produces two identical daughter DNA double helices from each parental helix. This is the molecular event that turns one chromatid into two — the chromosome as a whole is still counted as one chromosome, now carrying two chromatids, because the two DNA molecules remain physically held together.
+Cohesion establishment: cohesin rings are loaded onto chromatin beginning in telophase/G1, but they only become "cohesive" — i.e., actually able to hold the two new sister DNA molecules together — as replication forks pass through them, via acetylation of the SMC3 cohesin subunit by the acetyltransferases ESCO1/ESCO2. This coordinates cohesion establishment tightly with replication itself.[^8][^9]
+Centrosome duplication occurs in parallel with S phase: each of the two centrioles of the single G1 centrosome nucleates one new daughter centriole (semi-conservative, analogous in spirit to DNA replication), yielding two centrosomes, each with an original ("mother") and a new ("daughter") centriole. The two centrosomes stay physically linked until G2/M, when they separate to form the two spindle poles.
+Chromatin remains diffuse and largely non-visible as discrete chromosomes throughout S phase — replication does not require or trigger condensation.
+3.3 G2 phase
+The cell checks that replication is complete and undamaged, continues growing, and accumulates cyclin B bound to CDK1 (this complex is historically called M-Cdk or MPF, maturation/M-phase promoting factor).
+Cyclin B–CDK1 is held inactive by inhibitory phosphorylation (Wee1 and Myt1 kinases) until the G2/M checkpoint is satisfied, at which point Cdc25 phosphatases remove the inhibitory phosphates and MPF activity switches on abruptly — a classic bistable "switch," not a gradual ramp.
+The two centrosomes begin to separate and mature (recruiting additional pericentriolar material, increasing microtubule-nucleating capacity) in preparation for spindle assembly.
+3.4 Resolving "chromosome number" vs. "DNA content" vs. "chromatid number"
+This is the single most-confused concept in the entire topic and must be visualized unambiguously:
+
+State	# Chromosomes	# Chromatids	DNA content (relative to G1 = "2C")
+G1 (before replication)	46	46 (1 each)	2C
+G2 / prophase / metaphase (after replication, before anaphase)	46	92 (2 each)	4C
+Anaphase onward / G1 of daughter cells	46	46 (1 each)	2C
+The chromosome count never changes during mitosis. What changes is chromatid count (46→92→46 again, split between two cells) and DNA content (2C→4C→2C again in each daughter). This should be a persistent, always-visible readout in the simulation UI (see Phase 3, context-aware labeling), because it is the fact most likely to be internalized incorrectly if left implicit.
+
+4. Mitosis — Complete Stage-by-Stage Specification
+Convention used below: "starting state" is the condition inherited from the previous stage; movement descriptions always specify direction, cause, and attachment; visual-appearance notes are written for an animator, not a molecular biologist.
+
+4.1 PROPHASE
+A. Starting state. Full G2 cell: nuclear envelope intact, nucleolus present, chromatin decondensed but chromosomes fully replicated (46 chromosomes, 92 chromatids, cohesin-linked), two centrosomes adjacent to the nucleus, each already partially separated and maturing.
+
+B. Cell morphology. Cell rounds up somewhat and loses some interphase substrate adhesion/flattening (cell-rounding is a real, measurable mitotic-entry phenomenon in cultured cells). Nucleus still bounded by intact nuclear envelope. Nucleolus begins to disassemble and disappears by the end of prophase (rRNA transcription shuts down as RNA Pol I is inhibited by CDK1 activity). Cytoplasm shows an increasingly prominent microtubule aster around each centrosome as the two centrosomes actively separate along the outside of the nucleus.
+
+C. Chromosome morphology. This is the defining event of prophase: chromatin condensation. Condensin II, which has been present in the nucleus throughout interphase, begins compacting chromatin into discrete loop arrays; because the nuclear envelope is still intact, condensin I (present only in the cytoplasm during interphase) cannot yet act.[^11] Each chromosome resolves from a diffuse chromatin mass into a recognizable rod-shaped body — and critically, this is the first point at which the two sister chromatids become visually distinguishable as two parallel, tightly-associated strands joined along their length and constricted at a single point, the centromere.
+
+D. Spatial arrangement. Chromosomes are distributed through the nuclear interior, not yet organized at any particular location. Centrosomes are still outside the nucleus, moving toward opposite sides.
+
+E. Movement. Centrosomes migrate around the nuclear envelope toward opposite poles of the cell, driven by motor proteins (kinesin-5/Eg5 pushing antiparallel microtubules apart, dynein pulling at the cortex) acting on the growing microtubule asters. This establishes the future spindle axis before the nuclear envelope even breaks down.
+
+F. Molecular machinery. Condensin II (nuclear, acting now); cyclin B–CDK1 (driving global mitotic phosphorylation, including of condensin and nuclear lamins); Aurora B kinase (beginning to accumulate at inner centromeres); Eg5/KIF11 (centrosome separation); Plk1 (multiple mitotic-entry substrates).
+
+G. Visual appearance for an animator. Diffuse, cloud-like chromatin should visibly "solidify" into 46 distinct, sausage-shaped bodies, each clearly showing two parallel strands (chromatids) pinched together at one point. The nuclear envelope should still be a continuous, intact membrane at this stage — do not show holes or chromosomes escaping the nucleus yet. Two small microtubule "starbursts" (asters) should be visible on the outside of the nuclear envelope, moving apart.
+
+H. Simulation interactions. Toggle chromatin-condensation animation (interphase chromatin ↔ condensed chromosome) as a scrubbable slider; isolate a single chromosome and rotate it to show the two-chromatid structure; highlight/hide the nuclear envelope layer; compare condensin I vs. II localization as a toggle overlay.
+
+I. Educational explanation. What: replicated DNA is packaged tightly enough to be moved without tangling or breaking. Why: 2 meters of DNA per cell must be handled as discrete, manageable objects rather than a spaghetti-like mass; a fully extended interphase-style chromatin fiber could not be separated cleanly. What causes it: CDK1-driven phosphorylation cascade, condensin II loading. If it failed: under-condensed chromosomes tangle, break, or mis-segregate during anaphase; this is one contributor to structural chromosome instability in cancer cells.
+
+Confidence tag: CONFIRMED for the general condensation sequence and cohesin/condensin distinction (well-replicated across human cell lines and model organisms). The precise polymer-level mechanism by which loop-extruding condensin converts a fiber into a rod (loop size, nesting, exact geometry) remains an ACTIVE RESEARCH AREA.[^11]
+
+4.2 PROMETAPHASE
+A. Starting state. Condensed chromosomes throughout what was the nuclear region; two centrosomes now at roughly opposite sides of the cell, each nucleating a growing microtubule aster; nuclear envelope still intact at the very start of this stage.
+
+B. Cell morphology. Nuclear envelope breakdown (NEBD) is the hallmark opening event of prometaphase: CDK1 phosphorylates nuclear lamins (causing lamina disassembly) and nucleoporins, and the nuclear envelope fragments into small membrane vesicles that disperse into the ER/cytoplasm — it is not "opened" like a door, it is dissolved. The nucleolus has already disappeared. Once NEBD occurs, spindle microtubules gain direct access to the chromosomes for the first time.
+
+C. Chromosome morphology. Chromosomes reach near-maximal condensation. Now that the nuclear envelope is gone, condensin I (cytoplasmic) also loads onto chromosomes, completing condensation in a two-step process (condensin II in prophase, condensin I in prometaphase).[^11] Each sister chromatid's kinetochore, previously assembled in interphase on the centromeric CENP-A chromatin but non-functional, becomes competent to bind microtubules.
+
+D. Spatial arrangement. Chromosomes are initially scattered through the cell's central region in no particular order — this is the single most visually "chaotic" stage of mitosis, deliberately so.
+
+E. Movement — search and capture. Microtubules growing out from both centrosomes probe the cytoplasm in all directions; when a growing microtubule plus-end happens to contact a kinetochore, it is captured and stabilized. A chromosome initially captured by microtubules from only one pole ("monotelic" or "syntelic" attachment) is not yet correctly attached; error-correction machinery (Aurora B kinase at the centromere) actively destabilizes incorrect attachments so the microtubule can be recaptured, ideally this time correctly. Biorientation (the two sister kinetochores of one chromosome attached to microtubules from opposite poles) is the target end-state for every chromosome. Correctly bioriented chromosomes begin oscillating and migrating toward the spindle equator; chromosomes near a pole sometimes show rapid, transient "polar ejection forces" pushing them away from that pole (chromokinesins on chromosome arms pushing against overlapping microtubules).
+
+F. Molecular machinery. Kinetochore protein complexes (KNL1-Mis12-Ndc80 "KMN" network — the core microtubule-binding interface); Aurora B (error correction, phosphorylating kinetochore substrates to destabilize incorrect attachments); dynein and kinesin motors (chromosome transport along microtubules); condensin I (final compaction); spindle assembly checkpoint proteins (Mad1, Mad2, Bub1, BubR1, Bub3, Mps1) beginning to accumulate at still-unattached kinetochores.[^6][^7]
+
+G. Visual appearance. This is the most "dynamic and messy" stage to animate — chromosomes should appear to be actively grabbed, tugged, released, and re-grabbed, with visible directional flicker/oscillation as attachments are made and broken, gradually resolving into an organized pattern as more chromosomes achieve biorientation. Microtubules should be shown as dynamic (growing/shrinking), not static rods.
+
+H. Simulation interactions. Slow-motion playback (this stage benefits the most from slow-motion of any stage, given how much is happening); isolate a single kinetochore to show a microtubule attachment event; toggle "show correct vs. incorrect attachments" color-coding; step through capture-correction-recapture as a discrete cycle.
+
+I. Educational explanation. What: every chromosome finds and attaches to spindle microtubules from both poles. Why: correct segregation absolutely requires biorientation — attachment to only one pole would pull the whole chromosome to one daughter cell, leaving the other with none. What causes correction: tension across correctly bioriented kinetochores physically separates Aurora B (centromere-based) from its kinetochore substrates, stabilizing correct attachments, while incorrect (tensionless) attachments stay close to Aurora B and get destabilized — a genuinely elegant tension-sensing mechanism. If it failed: persistent incorrect attachments cause lagging chromosomes at anaphase and aneuploidy.
+
+Confidence tag: CONFIRMED for search-and-capture and biorientation as the overall model; STRONGLY SUPPORTED for the specific Aurora B tension-sensing mechanism (extensively validated but details of exact geometry are still refined in current literature).
+
+4.3 METAPHASE
+A. Starting state. All 46 chromosomes captured by spindle microtubules; most or all already bioriented; nuclear envelope fully dispersed; spindle poles fully separated to opposite sides of the cell.
+
+B. Cell morphology. Cell is maximally rounded in most cultured/dividing cell types. The bipolar spindle now spans the full width of the cell, pole to pole, with a clear central "equatorial" zone.
+
+C. Chromosome morphology. Chromosomes are at or near maximal condensation. Each shows two sister chromatids joined at the centromere, each chromatid's kinetochore attached to a bundle ("k-fiber") of kinetochore microtubules running to one specific pole.
+
+D. Spatial arrangement. All chromosomes are aligned at the metaphase plate — an imaginary plane equidistant between the two poles — with sister kinetochores facing directly toward their respective attached poles. This alignment is the direct, visible consequence of balanced pulling forces from both poles once every chromosome is bioriented.
+
+E. Movement. Individual chromosomes show small oscillatory movements around the plate (kinetochore microtubules continually adding/losing tubulin subunits) but no net poleward movement yet — this is a dynamic steady-state, not a static picture, but net displacement is essentially zero. The cell is, in effect, paused at this configuration until the checkpoint clears.
+
+F. Molecular machinery. Fully engaged kinetochore–microtubule interfaces (KMN network) under tension; cohesin still intact along chromosome arms and, especially, at centromeres (centromeric cohesin is specifically protected from early removal by Shugoshin/SGO1-recruited PP2A, which counteracts Plk1-driven cohesin removal along the arms during prophase);[^8][^9] the spindle assembly checkpoint (SAC) is actively monitoring every kinetochore.
+
+G. Visual appearance. A crisp, single-file plane of chromosomes viewed edge-on should look like a flat line; viewed from a pole, chromosomes should appear arranged in a rough disc. Spindle microtubules should be clearly visible as two symmetric fans converging on this plate from opposite poles, plus straight astral microtubules radiating outward to the cell cortex.
+
+H. Simulation interactions. Rotate the whole spindle to view the metaphase plate edge-on vs. face-on; select an individual kinetochore-microtubule attachment and highlight tension; toggle a "SAC status" overlay showing red/green per kinetochore (attached+tensioned = green, unattached or tensionless = red) to make the checkpoint concept concrete; this is an ideal stage for a "why doesn't anaphase start yet?" interactive prompt.
+
+I. Educational explanation. What: every chromosome is aligned and biorientated, held under tension. Why: this is the checkpoint-gated waiting room before the irreversible separation step — the cell effectively will not proceed until it can verify every single chromosome is correctly attached. What causes alignment: balanced, opposing poleward forces from equally engaged k-fibers on both sides. If it failed: a chromosome that never achieves proper alignment either delays anaphase indefinitely (if SAC is functioning) or, if it slips through, mis-segregates.
+
+Confidence tag: CONFIRMED.
+
+4.4 ANAPHASE
+A. Starting state. All chromosomes bioriented and aligned at the metaphase plate, SAC satisfied at every kinetochore.
+
+B. Cell morphology. Cell body remains rounded; the two spindle poles begin measurably moving further apart; the cell cortex may already begin subtly preparing for cytokinesis (positional cues for the cleavage furrow are set during anaphase, even though visible constriction begins later).
+
+C. Chromosome morphology. The defining, unmistakable event: sister chromatids separate. The instant cohesin is cleaved, each chromosome (46, each with 2 chromatids) becomes two independent chromosomes (92 single-chromatid chromosomes total), each still condensed, each still attached to its k-fiber, now pulled toward opposite poles.
+
+D. Spatial arrangement. Two sets of 46 chromosomes move toward the two opposite poles; initially close together at the (former) metaphase plate, ending up as two separated clusters near each pole.
+
+E. Movement — Anaphase A and Anaphase B.
+
+Anaphase A: kinetochore microtubules shorten (depolymerize primarily at the kinetochore-attached plus-end), pulling each chromosome poleward. Chromosomes typically move with the arms trailing and the centromere leading — producing the classic V- or J-shaped anaphase chromosome silhouette.
+Anaphase B: independently, the two spindle poles themselves move further apart, driven by sliding of overlapping interpolar microtubules (kinesin-5 motors pushing antiparallel microtubules apart) plus cortical dynein pulling on astral microtubules from the cell cortex.
+Trigger: APC/C-Cdc20, once no longer inhibited by the SAC (all kinetochores attached and under tension), ubiquitinates securin, marking it for proteasomal destruction. Securin's destruction releases separase, a protease that cleaves the RAD21/SCC1 subunit of the remaining cohesin rings, instantaneously dissolving sister chromatid cohesion for the entire genome at once.[^6][^7][^8] APC/C-Cdc20 simultaneously targets cyclin B for destruction, inactivating CDK1 and driving mitotic exit.
+What happens immediately before: SAC silencing (last kinetochore satisfied); what happens immediately after: each chromosome is now single-chromatid and moving poleward; sister-chromatid separation is effectively irreversible once triggered.
+F. Molecular machinery. APC/C-Cdc20; securin; separase; cohesin (being cleaved); kinesin-13/MCAK-family depolymerizing kinesins acting at kinetochores; kinesin-5 and dynein for pole separation.
+
+G. Visual appearance. The single most dramatic, unambiguous visual event in mitosis: two identical chromatid sets should visibly snap apart and stream to opposite poles, ideally emphasized with a brief highlight/flash at the moment of cohesin cleavage so the "before: 46 duplicated chromosomes / after: 92 single chromosomes moving apart" transition is unmistakable. Chromosome shape should show visible poleward-leading centromeres with trailing arms.
+
+H. Simulation interactions. This stage is an excellent slow-motion candidate; step-forward/step-backward should be available at fine granularity (before cleavage / at cleavage / mid-movement / arrival at pole); a split-screen "Anaphase A vs. Anaphase B" comparison isolating the two independent movement mechanisms is a strong candidate interaction.
+
+I. Educational explanation. What: sister chromatids finally separate into independent chromosomes and move to opposite poles. Why: this is the actual genetic-segregation step everything else has been building toward. What causes it: proteolytic destruction of securin, releasing separase to cut cohesin — a one-way, irreversible biochemical switch. If it failed: if cohesin cleavage or spindle pulling fails for even one chromosome (e.g., due to lagging/mis-attached chromosomes not caught by the SAC), the result is nondisjunction — the two chromatids or homologs travel to the same pole, producing aneuploid daughter cells.
+
+Confidence tag: CONFIRMED — this is among the most rigorously confirmed steps in all of cell biology, validated across yeast, Xenopus extracts, and human cells.
+
+4.5 TELOPHASE
+A. Starting state. Two full chromosome sets (46 single-chromatid chromosomes each) have arrived at opposite poles; spindle still connects the two masses via remaining interpolar microtubules (the future central spindle).
+
+B. Cell morphology. Cell is now visibly elongated pole-to-pole. Nuclear envelope re-formation begins: membrane vesicles derived from the fragmented parental envelope (plus ER-derived membrane) coat and fuse around each chromosome cluster, re-establishing two separate nuclear envelopes — this happens essentially in mirror-image reverse of prophase's breakdown. Nucleoli reappear as rRNA transcription resumes. The cleavage furrow, whose position was specified in anaphase, becomes visibly deep at this stage.
+
+C. Chromosome morphology. Chromosomes begin decondensing back toward interphase-style chromatin — CDK1 inactivation (from cyclin B destruction in anaphase) removes the phosphorylation marks that drove condensation, and condensin is largely removed from chromatin.
+
+D. Spatial arrangement. Two spatially separate chromosome masses, each now enclosed in its own reforming nuclear envelope, at opposite ends of the still-single, now-dumbbell-shaped cell.
+
+E. Movement. Chromosome poleward movement has essentially stopped; the main remaining "movement" is the cleavage furrow ingressing (see §6, Cytokinesis, which begins in anaphase and completes here).
+
+F. Molecular machinery. Nuclear pore complex and lamin reassembly proteins; condensin release/inactivation; RNA Pol I reactivation for nucleolar reassembly; actomyosin contractile ring (already assembling — see §6).
+
+G. Visual appearance. Two chromosome clusters should visibly "fuzz out" from tight rod shapes back toward diffuse chromatin as a new nuclear envelope wraps around each; the cell should look like an hourglass/dumbbell, pinched at the middle.
+
+H. Simulation interactions. Side-by-side "prophase condensation vs. telophase decondensation" comparison to reinforce that these are mirror-image processes; toggle nuclear-envelope reformation animation.
+
+I. Educational explanation. What: two new, separate nuclei form, and chromatin returns to an interphase-like state. Why: the segregation job is done; the cell now needs two independent, functional nuclei so both daughter cells can resume normal gene expression and growth. What causes it: CDK1 inactivation reverses essentially every phosphorylation event that drove mitotic entry. If it failed: incomplete or malformed nuclear envelope reassembly can trap chromosomes outside the main nucleus, forming micronuclei — a recognized marker of genomic instability.
+
+Confidence tag: CONFIRMED for the overall sequence; some molecular details of exactly how ER-derived membrane is selectively recruited to chromatin are an ACTIVE RESEARCH AREA.
+
+5. Mitotic Checkpoints
+Checkpoint	Trigger / sensor	Mechanism	Purpose	Consequence of failure	Key molecules	Suitable for simulation?
+G1/S checkpoint (restriction point)	DNA integrity, cell size, nutrient/growth-factor status	Rb/E2F pathway; p53 induces p21 (CDK inhibitor) if DNA damage detected	Prevents replication of damaged DNA; commits cell to divide only when conditions are favorable	Damaged DNA gets replicated and propagated; loss of p53 function is one of the most common events in human cancer[^13]	Cyclin D/CDK4-6, cyclin E/CDK2, Rb, E2F, p53, p21	Yes — good candidate for a "gatekeeper" interactive metaphor
+Intra-S checkpoint	Stalled/damaged replication forks	ATR-Chk1 signaling slows origin firing and stabilizes stalled forks	Prevents under-replicated or damaged DNA from being carried into mitosis	Fork collapse, replication stress, DNA breaks	ATR, Chk1, replication fork proteins	Lower priority visually — mostly a molecular-signaling event, not a dramatic structural change
+G2/M checkpoint	Completeness of DNA replication; residual DNA damage	ATM/ATR-Chk1/Chk2 keep Wee1 active and Cdc25 inhibited, holding cyclin B-CDK1 inactive until cleared	Prevents cells with incompletely replicated or damaged DNA from entering mitosis	Chromosomes with unresolved damage attempt segregation, causing breaks/rearrangements	Cyclin B, CDK1, Wee1, Cdc25, Chk1/2	Yes — pairs well with a "traffic light" visual before NEBD
+Spindle assembly checkpoint (SAC / M checkpoint)	Kinetochore attachment status and tension	Unattached/tensionless kinetochores catalyze mitotic checkpoint complex (MCC) formation (Mad2, BubR1, Bub3, Cdc20), which inhibits APC/C-Cdc20; last kinetochore satisfied → MCC disassembles → APC/C activates[^6][^7]	Prevents anaphase until every single chromosome is correctly bioriented	Premature or incomplete segregation → aneuploidy	Mad1, Mad2, Bub1, BubR1, Bub3, Mps1, APC/C, Cdc20	Highest priority for the simulation — directly observable (attachment status per kinetochore), mechanistically clean, and the most commonly mis-taught concept
+Confidence tag: The G1/S, G2/M, and SAC checkpoints and their core molecular players are CONFIRMED / STRONGLY SUPPORTED. The precise stoichiometry and assembly order of the mitotic checkpoint complex (MCC) is still an ACTIVE RESEARCH AREA, with multiple competing structural models under active refinement as of recent literature.[^7]
+
+6. Cytokinesis
+Cytokinesis is mechanistically and temporally distinct from nuclear division: it begins in anaphase and completes in (or just after) telophase.[^3]
+
+Spindle-dependent positioning: the position of the cleavage furrow is determined by the anaphase spindle itself — specifically by signals from the central spindle (the bundle of overlapping interpolar microtubules and associated proteins left between the two separating chromosome masses) and from astral microtubules reaching the cortex. In most animal cells the spindle actively centers itself in the cytoplasm via a balance of pushing/pulling forces on astral microtubules.[^3]
+Contractile ring assembly: a ring of filamentous actin and myosin II assembles at the cell cortex, positioned midway between the two spindle poles. In interphase, actin/myosin exist as a diffuse cortical network and (in some cells) stress fibers; on mitotic entry these arrays disassemble and are reorganized into the equatorial ring.[^3] RhoA GTPase activation (downstream of central-spindle-localized signaling, notably the centralspindlin complex and its GEF ECT2) is the key trigger for local actomyosin assembly.
+Furrow ingression: actomyosin contraction, akin to a purse-string, progressively constricts the cell's equator, driving the visible "pinching" of the cell into a dumbbell shape and ultimately down to a thin cytoplasmic bridge. Polo-like kinases help coordinate the timing of contractile-ring assembly with the rest of mitotic exit.[^3]
+Midzone/midbody: as the furrow closes, the compacted central-spindle remnant forms the midbody, a dense structure that persists as a thin bridge connecting the two nearly-separate daughter cells.
+Abscission: final membrane scission that physically separates the two daughter cells, executed by the ESCRT-III membrane-remodeling machinery, typically the last step to complete, sometimes well after furrow closure.
+Visual/molecular summary for animation: show the actin/myosin ring as a visibly tightening band at the cell equator (color-differentiable from the microtubule spindle so learners don't confuse the two cytoskeletal systems); show the midbody as a small, distinct, denser knot at the bridge; show final abscission as a discrete "snip" event rather than a gradual fade.
+Confidence tag: CONFIRMED for the overall furrow-positioning and contractile-ring model (validated across marine-invertebrate eggs, Drosophila, and mammalian cells — note the marine-invertebrate-egg experiments this evidence partly rests on are a model-organism source explicitly flagged per your sourcing requirements, though the core mechanism is conserved into human cells).[^3] ESCRT-mediated abscission timing/regulation remains an ACTIVE RESEARCH AREA.
+
+7. Chromosome-State Table — Full Mitotic Cycle (human somatic cell, 2n = 46)
+Stage	Ploidy	Chromosome count	Chromatid count	DNA content	Sister chromatids joined?	Nuclear envelope	Spindle	Cell number
+G1	2n	46	46	2C	N/A (unreplicated)	Intact	Absent	1
+S (in progress)	2n	46	46→92 (mixed, replicating)	2C→4C (in progress)	Cohesion establishing as forks pass	Intact	Absent	1
+G2	2n	46	92	4C	Yes (full length)	Intact	Absent	1
+Prophase	2n	46	92	4C	Yes	Intact (breaking down at the very end)	Forming outside nucleus	1
+Prometaphase	2n	46	92	4C	Yes (arms + centromere)	Absent (dispersed)	Forming/capturing chromosomes	1
+Metaphase	2n	46	92	4C	Yes (centromere; arms mostly resolved)	Absent	Complete, bipolar	1
+Anaphase	2n → transiently 4n equivalent in chromosome count, per cell	46→92 (as chromatids become independent chromosomes)	92 individual chromosomes	4C	No — cleaved	Absent	Elongating (Anaphase A/B)	1 (dividing)
+Telophase	2n (each daughter)	46 (each daughter)	46 (each daughter)	2C (each daughter)	N/A	Re-forming (two)	Disassembling	1 → 2 (post-cytokinesis)
+Note on the anaphase row: by convention, once sister chromatids separate they are immediately counted as independent chromosomes, so at the instant of separation the cell transiently contains 92 chromosomes (46 destined for each pole) even though each future daughter cell will end up with the normal diploid number of 46. This is a genuine terminology subtlety worth making explicit in the simulation rather than glossing over.
+
+8. 3D Object Inventory — Mitosis-Relevant Structures
+Object	Definition	Scale	Parent	Appears	Disappears	Moves?	Selectable?	Suggested label
+Cell (whole)	Single dividing somatic cell	~10–30 µm	Tissue	Persistent	Splits into 2 at cytokinesis	Rounds up, elongates, pinches	Yes	"Dividing cell"
+Nucleus	Membrane-bound compartment containing chromatin	~5–10 µm	Cell	Interphase	Disperses at NEBD; reforms ×2 at telophase	No independent movement	Yes	"Nucleus"
+Nuclear envelope	Double membrane bounding the nucleus	Membrane-thin	Nucleus	Interphase	Fragments at NEBD; reassembles ×2	Dissolves/reforms, doesn't translate	Yes (as a layer toggle)	"Nuclear envelope"
+Nucleolus	Sub-nuclear rRNA-synthesis body	~1–3 µm	Nucleus	Interphase	Disassembles in prophase; reappears telophase	No	Yes	"Nucleolus"
+Chromosome	Single continuous DNA molecule + packaging	~1–10 µm condensed	Nucleus/spindle	Condenses visibly from prophase	Decondenses in telophase	Yes, extensively	Yes	"Chromosome N"
+Sister chromatid	One of two identical copies of a replicated chromosome	Sub-µm to µm	Chromosome	S phase (molecularly); visible from prophase	Becomes an independent chromosome at anaphase	Yes	Yes	"Sister chromatid"
+Centromere	Constricted chromosomal region, kinetochore assembly site	~100s nm	Chromosome	Persistent (epigenetically defined)	—	Moves with chromosome	Yes	"Centromere"
+Kinetochore	Protein complex on the centromere binding microtubules	~100–300 nm	Centromere (one per chromatid)	Competent from prometaphase	—	Tracks microtubule plus-end	Yes	"Kinetochore"
+Telomere	Chromosome-end cap	~nm scale	Chromosome	Persistent	—	Moves with chromosome	Optional	"Telomere"
+Centrosome	Microtubule-organizing center (2 centrioles + PCM)	~1 µm	Cytoplasm	Duplicates in S phase	Persists (inherited by daughter cells)	Migrates to poles	Yes	"Centrosome"
+Spindle (kinetochore MTs)	Microtubule bundles from pole to kinetochore	Spans cell	Centrosome↔Kinetochore	Prometaphase	Depolymerize in anaphase A	Growing/shrinking dynamically	Yes	"Kinetochore fiber"
+Spindle (astral MTs)	Microtubules from centrosome to cortex	Spans cell	Centrosome	Prophase onward	Anaphase/telophase	Dynamic	Optional	"Astral microtubule"
+Spindle (interpolar MTs)	Overlapping MTs from opposite poles	Spans cell equator	Centrosome (both)	Prometaphase	Contributes to midbody	Dynamic, slides	Optional	"Interpolar microtubule"
+Cohesin complex	Ring-shaped SMC protein linking sisters	Molecular (nm)	Chromatid pair	Loaded in G1, cohesive in S	Cleaved at anaphase	N/A (molecular)	Optional (molecular-detail layer)	"Cohesin"
+Condensin I / II	SMC complexes compacting chromatin	Molecular (nm)	Chromatin	II: interphase/prophase; I: prometaphase	Removed in telophase	N/A	Optional	"Condensin"
+Contractile ring	Actomyosin ring driving furrow ingression	Spans cell equator	Cell cortex	Anaphase	Compacts into midbody	Contracts	Yes	"Contractile ring"
+Midbody	Dense remnant of central spindle at the bridge	~1 µm	Cytoplasmic bridge	Late telophase	Resolved at abscission	Static	Yes	"Midbody"
+9. Event Inventory — Mitosis
+ID	Event	Prerequisite	Trigger	Structures involved	Duration (approximate, human somatic cell)*	Fixed or variable?	Failure condition
+E-M01	Origin licensing	Mitotic exit from previous cycle	Low CDK activity in G1	ORC, Cdc6, Cdt1, MCM2-7	Spans G1 (~hours)	Variable (cell-type dependent)	Re-replication if licensing not restricted to G1
+E-M02	DNA replication / sister chromatid establishment	Passing G1/S checkpoint	Origin firing (CDK2/DDK activity)	Replisome, cohesin	S phase, ~6–8 h typical cultured cell	Variable	Under-replication, replication stress
+E-M03	Centrosome duplication	S-phase entry	CDK2 activity	Centrioles	Parallels S phase	Variable	Centrosome amplification (extra poles)
+E-M04	G2/M checkpoint clearance	Complete, undamaged replication	Cdc25 activation, Wee1 inactivation	Cyclin B-CDK1	Switch-like (~minutes)	Fixed mechanism, variable timing	Entry into mitosis with damaged DNA
+E-M05	Chromatin condensation begins	G2/M clearance	CDK1 phosphorylation cascade	Condensin II, chromatin	Prophase, minutes	Variable	Under-condensed, fragile chromosomes
+E-M06	Centrosome separation	Prophase entry	Eg5/dynein motor activity	Centrosomes, asters	Prophase–prometaphase	Variable	Monopolar spindle
+E-M07	Nuclear envelope breakdown (NEBD)	Full CDK1 activation	Lamin/nucleoporin phosphorylation	Nuclear envelope	Rapid (~minutes)	Roughly fixed mechanism	Delayed/partial NEBD traps chromosomes
+E-M08	Kinetochore–microtubule capture	NEBD complete	Stochastic microtubule search	Kinetochores, microtubules	Prometaphase, ~10–20 min	Highly variable (stochastic)	Persistent unattached kinetochore
+E-M09	Error correction / biorientation	Initial (possibly incorrect) attachment	Aurora B tension-sensing	Kinetochores, Aurora B	Ongoing through prometaphase	Variable	Merotelic attachment surviving to anaphase
+E-M10	Chromosome congression	Progressive biorientation	Balanced bipolar forces	All chromosomes	Prometaphase→metaphase	Variable	Persistent misaligned chromosome
+E-M11	SAC satisfaction	All kinetochores bioriented+tensioned	Loss of MCC-generating signal	SAC proteins, APC/C	Checkpoint-gated, not time-fixed	Variable by design (waits as long as needed)	Premature silencing → missegregation
+E-M12	Cohesin cleavage / anaphase onset	SAC satisfied	APC/C-Cdc20 → securin destruction → separase activation	Cohesin, separase, securin	Essentially instantaneous, genome-wide	Fixed mechanism	Partial/asynchronous cleavage
+E-M13	Poleward chromosome movement (Anaphase A)	Cohesin cleaved	Kinetochore MT depolymerization	Chromosomes, k-fibers	~2–10 min	Variable	Lagging chromosome
+E-M14	Spindle elongation (Anaphase B)	Anaphase onset	Interpolar MT sliding + cortical pulling	Spindle poles	Overlaps Anaphase A	Variable	Insufficient pole separation
+E-M15	Cleavage furrow specification	Central spindle formed	RhoA activation via centralspindlin/ECT2	Cell cortex	Anaphase	Variable	Mispositioned furrow
+E-M16	Nuclear envelope reformation	Chromosomes arrive at poles	CDK1 inactivation	ER membrane, lamins	Telophase, ~10–20 min	Variable	Micronucleus formation
+E-M17	Chromatin decondensation	CDK1 inactivation	Condensin removal	Chromatin	Telophase→early G1	Variable	—
+E-M18	Furrow ingression	Furrow specified	Actomyosin contraction	Contractile ring	Telophase, ~10–30 min	Variable	Cytokinesis failure → binucleate cell
+E-M19	Abscission	Midbody formed	ESCRT-III recruitment	Midbody, plasma membrane	Can extend well past furrow closure	Variable, sometimes delayed	Persistent intercellular bridge
+*Timing figures are order-of-magnitude, drawn from standard cultured mammalian somatic cell behavior; actual duration varies substantially by cell type, and total mitosis (NEBD to cytokinesis completion) is commonly cited as roughly 30–60 minutes out of a full ~24-hour cycle, with G1/S/G2 making up the rest.[^1][^5] These should be treated as simulation-time defaults, not literal universal constants — see Phase 3 for the real/simulation/educational time distinction requested.
+
+10. Scientific Uncertainty Notes — Mitosis Scope
+Topic	Status	Note
+Cohesin "ring embrace" topology	STRONGLY SUPPORTED, not fully settled	The dominant model is that a single cohesin ring topologically encircles both sister DNA molecules; some experimental observations have prompted alternative/refined models. Treat the ring as the default visualization, flagged as a model rather than a directly observed structure.[^8][^9]
+Exact geometry of loop-array chromosome condensation	ACTIVE RESEARCH AREA	The loop-extrusion-based model of how condensin converts chromatin into a rod-shaped chromosome is well supported but the precise 3D path of the fiber is still being refined by current imaging/modeling work.[^11][^12]
+MCC (mitotic checkpoint complex) assembly order/stoichiometry	ACTIVE RESEARCH AREA	Multiple structural studies (some very recent) refine the exact order and composition of SAC signaling; treat the general "unattached kinetochore → MCC → APC/C inhibition" logic as confirmed, but avoid presenting one specific assembly diagram as final truth.[^7]
+ESCRT-mediated abscission timing/checkpoint	ACTIVE RESEARCH AREA	The existence and rough mechanism of an "abscission checkpoint" delaying final cell separation until chromatin is clear of the bridge is supported, but regulatory detail is still developing.
+Precise mammalian mitotic-stage timings	SIMPLIFIED MODEL when stated as single numbers	Actual durations vary by cell type, tissue, and experimental system; any numbers used in the simulation should be presented as representative ranges, not fixed constants.
+Model-organism dependence flagged explicitly	—	The cytokinesis furrow-positioning evidence base includes marine-invertebrate egg experiments;[^3] cohesin/condensin mechanistic detail draws heavily on yeast and Xenopus egg-extract work;[^8][^9][^11] the core logic is considered conserved into human cells, but this is inference from conservation, not universally direct human observation, and should be labeled as such if the simulation ever surfaces "how do we know this" content.
+11. Bibliography — Phase 1 Sources
+[^1]: Alberts B, Johnson A, Lewis J, et al. Molecular Biology of the Cell, "Mitosis." NCBI Bookshelf. https://www.ncbi.nlm.nih.gov/books/NBK26934/ [^2]: Alberts B, Johnson A, Lewis J, et al. Molecular Biology of the Cell, "Meiosis." NCBI Bookshelf. https://www.ncbi.nlm.nih.gov/books/NBK26840/ (referenced here for the sister-chromatid/homolog terminology cross-check; full meiosis treatment deferred to Phase 2) [^3]: Alberts B, Johnson A, Lewis J, et al. Molecular Biology of the Cell, "Cytokinesis." NCBI Bookshelf. https://www.ncbi.nlm.nih.gov/books/NBK26831/ [^4]: Alberts B, Johnson A, Lewis J, et al. Molecular Biology of the Cell, 4th ed. NCBI Bookshelf (chromatin/heterochromatin material). https://www.ncbi.nlm.nih.gov/sites/books/NBK21054/ [^5]: OpenStax, Biology for AP Courses, "10.3 Control of the Cell Cycle." https://openstax.org/books/biology-ap-courses/pages/10-3-control-of-the-cell-cycle [^6]: Musacchio A. The Molecular Biology of Spindle Assembly Checkpoint Signaling Dynamics. Current Biology, 2015. https://www.cell.com/current-biology/pdf/S0960-9822(15)01045-3.pdf [^7]: Fischer ES, Yu CWH, Bellini D, et al. Molecular mechanism of Mad1 kinetochore targeting by phosphorylated Bub1. EMBO Reports, 2021. https://www.ncbi.nlm.nih.gov/pmc/articles/PMC8391104/ [^8]: Peters JM, Nishiyama T. Sister Chromatid Cohesion. Cold Spring Harbor Perspectives in Biology, 2012. https://cshperspectives.cshlp.org/content/4/11/a011130.full.pdf [^9]: Peters JM, Tedeschi A, Schmitz J. The cohesin complex and its roles in chromosome biology. Genes & Development, 2008. https://genesdev.cshlp.org/content/22/22/3089.full.pdf [^10]: Nishiyama T, et al. Sororin Mediates Sister Chromatid Cohesion by Antagonizing Wapl. Cell, 2010. https://www.sciencedirect.com/science/article/pii/S0092867410012353 [^11]: Hirano T. Condensins: universal organizers of chromosomes with diverse functions. Genes & Development, 2012. https://www.ncbi.nlm.nih.gov/pmc/articles/PMC3418584/ [^12]: (recent review) Organization of replicated chromosomes by DNA loops and sister chromatid cohesion. Nature Reviews Molecular Cell Biology, 2025. https://www.nature.com/articles/s41580-025-00933-1 [^13]: OpenStax, "Cell Cycle Checkpoints" (p53/G1 checkpoint detail). https://courses.lumenlearning.com/suny-wmopen-biology1/chapter/cell-cycle-checkpoints/
+
+12. Roadmap — Phases 2 and 3
+Phase 2 (next): Meiosis core + Prophase I deep dive. Premeiotic S phase; Meiosis I vs. II distinction with explicit "homologs separate / sisters stay together" vs. "sisters separate" visual contrast; full Leptotene→Zygotene→Pachytene→Diplotene→Diakinesis breakdown; synaptonemal complex; crossing-over at molecular resolution (DSB → resection → strand invasion → Holliday-junction intermediates → resolution → chiasma); Metaphase I/Anaphase I/Meiosis II stage-by-stage using the same A–I template as above; genetic-variation mechanisms; chromosome-state table extended through meiosis; corresponding object/event inventory additions.
+
+Phase 3: Human-specific context and cross-cutting design layers. Human female oogenesis (embryonic origin through fertilization, including the CNP/NPPC–NPR2–cGMP–PDE3A arrest/resumption pathway); human male spermatogenesis; full anatomical zoom path (body → reproductive system → gonad → germ cell → nucleus → chromosome); mitosis-vs-meiosis master comparison table; the zoom-level architecture (Level 0–11); the context-aware labeling system; the full interaction taxonomy; failure/error-state catalog (nondisjunction, checkpoint failure, etc.); consolidated timeline (real vs. simulation vs. educational time); and a merged bibliography/open-questions list spanning all three phases.
+
+Say the word when you want Phase 2, or if you'd like this Phase 1 file restructured/expanded first (e.g., more molecular detail on any one stage, or the checkpoint section split out further).
+
+
+Biological Simulation Specification — Phase 2: Meiosis Core & Prophase I Deep Dive
+Document status: Phase 2 of 3. Companion to Phase 1 (cell cycle + complete mitosis). This phase covers premeiotic S phase, the Meiosis I/II conceptual distinction, a full five-substage Prophase I breakdown, homologous pairing as its own mechanism, crossing-over at molecular resolution, Metaphase I, Anaphase I, Meiosis II, and sources of genetic variation. Human oogenesis/spermatogenesis anatomy, the mitosis-vs-meiosis master comparison, and the cross-cutting design layers (zoom architecture, labeling, interaction taxonomy, failure states, consolidated bibliography) remain in Phase 3.
+
+Notation carried over from Phase 1: "chromosome" = one continuous DNA molecule regardless of chromatid count; "chromatid" = one of the (up to two) identical copies of a replicated chromosome; ploidy = number of chromosome sets, unaffected by replication.
+
+1. Why Meiosis Exists
+Sexual reproduction requires fusion of two gametes into one zygote. If gametes carried the full diploid chromosome number, the zygote would double its chromosome count every generation. Meiosis exists to solve this specific arithmetic problem: it produces gametes with exactly half the parental chromosome number (haploid, n) so that fertilization restores the normal diploid number (2n).[1]
+
+This is achieved by one round of DNA replication followed by two rounds of nuclear division:
+
+Meiosis I — reductional division. Homologous chromosomes separate from each other. Chromosome number is halved (46→23 in humans). Each resulting chromosome still has two sister chromatids.
+Meiosis II — equational division. Sister chromatids separate, exactly as in mitosis. Chromosome number stays the same (23→23), but each daughter cell now has single-chromatid chromosomes.
+The second, independent function of meiosis — beyond simply halving the number — is generating genetic variation among the resulting gametes, through crossing-over and independent assortment (§9). This is not incidental; the recombination machinery described below is under active selective maintenance because the variation it creates is itself biologically important, not merely a side effect of the division mechanics.
+
+A note on terminology precision, requested explicitly: "reduction division" refers to chromosome number, not DNA amount, and not "half of everything happening at once." The precise bookkeeping is in §2.
+
+2. Premeiotic S-Phase and the Precise Chromosome/DNA-Content Table
+Premeiotic S phase is mechanistically similar to mitotic S phase (§3.2 of Phase 1) — origin firing, semiconservative replication, sister chromatid cohesion establishment — with meiosis-specific differences that matter for everything downstream:
+
+Meiosis-specific cohesin: the kleisin subunit of cohesin (RAD21 in mitosis) is largely replaced by its meiosis-specific paralog REC8 (with additional meiosis-specific regulatory subunits), loaded during premeiotic S phase.[2],[3] This substitution is what later allows the two-step, meiosis-specific release of cohesion described in §7–8 — it is not a cosmetic difference.
+Chromosome axis formation begins here: as replication finishes, chromatin starts organizing around a proteinaceous axis (built from cohesin plus meiosis-specific axis proteins) that will scaffold the entire prophase I program — this axis is the physical foundation the synaptonemal complex later builds on (§5–6).[2]
+Centrosome/spindle preparation proceeds broadly as in mitosis, but the resulting spindle will not be needed until after the unusually long prophase I is complete.
+Meiosis is preceded by one S phase only — there is no second round of DNA replication between meiosis I and meiosis II. This single fact is what makes the arithmetic below work.
+The requested precise state table
+Milestone	Ploidy	Chromosome count	Chromatid count	DNA content (relative to unreplicated haploid = "1C")
+Before replication (oogonium/spermatogonium, G1)	Diploid (2n)	46	46 (1 each)	2C
+After replication (primary oocyte/spermatocyte, entering meiosis I)	Diploid (2n)	46	92 (2 each)	4C
+After meiosis I (secondary oocyte/spermatocyte + first polar body, where applicable)	Haploid (n)	23	46 (2 each)	2C
+After meiosis II (mature gamete + polar bodies, where applicable)	Haploid (n)	23	23 (1 each)	1C
+The single most important, most commonly missed fact in this table: after meiosis I, DNA content is 2C — numerically identical to an unreplicated diploid G1 cell — even though the cell is now genuinely haploid (n, not 2n). "2C" is a statement about DNA mass, not about how many chromosome sets are present; a haploid cell with duplicated chromosomes and a diploid cell with unreplicated chromosomes can carry the same DNA mass while being different ploidies. The simulation's persistent state readout (see Phase 1 §3.4 precedent) should carry ploidy and DNA content as two independently displayed values, never collapsed into one number, specifically to prevent this conflation.
+
+3. Meiosis I vs. Meiosis II — Actual Chromosome Behavior, Not Just Definitions
+Stating "Meiosis I is reductional, Meiosis II is equational" is necessary but not sufficient; what a simulation must actually show is why the two divisions move different things:
+
+Meiosis I	Meiosis II
+What separates	Homologous chromosomes (maternal copy from paternal copy of each chromosome)	Sister chromatids (identical replication products)
+Kinetochore behavior	Sister kinetochores mono-oriented — fused/co-oriented to face the same pole (§7)	Sister kinetochores bi-oriented — face opposite poles, exactly as in mitosis
+What holds the separating units together beforehand	Chiasmata (crossover-derived physical links) + cohesin along chromosome arms	Cohesin at the centromere only
+Cohesin cleaved	Arm cohesin only; centromeric cohesin specifically protected	Centromeric cohesin, now unprotected
+Chromosome number change	46 → 23 (halved)	23 → 23 (unchanged)
+Is there an S phase immediately before?	Yes (premeiotic S phase)	No — this is the crucial point learners miss
+Resulting cells	2 cells, each haploid, each chromosome still 2 chromatids	4 cells total, each haploid, each chromosome single-chromatid
+The take-away a simulation should make unmistakable: meiosis II is mechanistically almost identical to mitosis (same kinetochore geometry, same cohesin-cleavage logic, same spindle behavior) but starting from a haploid, already-reduced chromosome set rather than a diploid one. Meiosis I is the genuinely novel division, and essentially all of the meiosis-specific machinery in this document (SC, REC8, mono-orientation, two-step cohesin release) exists to make meiosis I possible.
+
+4. Prophase I — Deep Dive
+Prophase I is dramatically longer and more complex than mitotic prophase — in humans it can span from fetal life to years or decades later (female) or roughly two-plus weeks (male) — because it is where pairing, synapsis, and recombination all occur.[8],[9] The five classical cytological substages, defined originally by chromosome appearance under light/electron microscopy, are described below with condensation, pairing/synapsis, recombination, cohesion/axis, and nuclear organization noted for each, followed by what a learner should visually see.
+
+4.1 Leptotene ("thin threads")
+Condensation: Chromosomes begin condensing from interphase chromatin into long, thin, individualized threads — each already replicated (2 chromatids) but not yet visually resolved as two separate strands; they appear as single thin threads at this stage.
+Axis formation: A proteinaceous axial element (built on the REC8-containing cohesin loaded in premeiotic S phase, plus axis proteins) begins to assemble along each chromosome's length, organizing the chromatin into a series of loops projecting from the axis — the physical scaffold for everything that follows.[2]
+Recombination initiation: Programmed DNA double-strand breaks (DSBs) begin to form along the chromosome axis, catalyzed by the SPO11 protein (a topoisomerase-VI-related enzyme) — this is the molecular trigger for the entire recombination/pairing program and is detailed at molecular resolution in §6.[5],[6],[7]
+Homolog recognition: Early, still-imprecise associations between homologous regions begin — true synapsis has not yet occurred.
+Telomere behavior: In many organisms (well documented in several model systems), telomeres attach to the nuclear envelope and begin clustering, contributing to chromosome movement that assists homolog searching — described further in §5.
+What a learner should see: the nucleus filling with numerous long, thin, individually distinguishable threads, each showing a punctate/beaded axis; no visible pairing yet.
+4.2 Zygotene ("paired threads")
+Condensation: Continues; axes further consolidate.
+Pairing and synapsis: This is the defining event — homologous chromosomes actively align and the synaptonemal complex (SC) begins polymerizing between them, zippering the two homolog axes together starting from initiated points and extending along the chromosome length.[2],[4] Synapsis is a progressive, zipper-like process visibly "in progress" at this stage — some chromosome regions synapsed, others not yet.
+Recombination: DSBs formed in leptotene are being processed (end resection, strand invasion — §6); early/immature recombination intermediates correspond to what classical EM cytology calls early recombination nodules.
+Cohesion/axis: Now organized as paired axes (soon to be called lateral elements once SC assembly is underway).
+What a learner should see: threads that were separate in leptotene now visibly zippering together in patches, producing partially-paired, partially-unpaired chromosome segments simultaneously across the nucleus — an animator should show this as an active, incomplete, in-progress alignment, not an instantaneous snap-together.
+4.3 Pachytene ("thick threads")
+Condensation: Chromosomes are now thick and fully resolved microscopically.
+Synapsis: Complete along the full length of every homolog pair. Each fully synapsed homolog pair, now called a bivalent (or tetrad, counting all four chromatids), is held together end-to-end by the mature, fully assembled tripartite SC (two lateral elements + central element).[2],[4]
+Recombination: This is when the bulk of recombination processing (strand invasion, DNA synthesis, joint-molecule/Holliday-junction intermediates) occurs, and where the crossover/non-crossover decision is made at each individual DSB site (§6). Late recombination nodules — cytologically and immunologically distinct from the early ones — mark the sites that will resolve as crossovers, and can be visualized by immunostaining specific proteins (e.g., MLH1) that specifically mark crossover-designated sites in mammalian pachytene nuclei.[9]
+What a learner should see: a fixed number of thick, fully paired bivalent structures (23 in a human cell, each visibly a paired unit rather than two separate threads), with discrete bright "nodule" puncta distributed along their length marking recombination sites.
+4.4 Diplotene ("double threads")
+Desynapsis: The synaptonemal complex disassembles and the two homologs of each bivalent begin to visibly separate/pull apart along most of their length — but not completely, because they remain physically connected at the specific sites where crossing-over occurred.
+Chiasmata become visible: these points of continued attachment — the cytological, light-microscope-visible manifestation of completed crossover events — are called chiasmata and are the direct, physical proof (visible even without molecular tools) that recombination has occurred at that location.[2],[4] One bivalent may show one or several chiasmata depending on chromosome length and crossover number.
+Human-specific note — arrest point: in human oocytes, diplotene is where meiosis arrests, beginning in fetal life and persisting until that specific egg is ovulated — potentially for decades. This is not a universal feature of diplotene in all organisms/cell types; it is specifically the human/mammalian oocyte program (detailed fully in Phase 3, human oogenesis). Male meiosis in humans does not show this arrest — spermatocyte prophase I proceeds to completion over a period of roughly two to three weeks.[8],[9]
+What a learner should see: bivalents that look like an "X" or cross shape (or more complex shapes for chromosomes with multiple chiasmata) — two homologs, each visibly still a pair of sister chromatids, connected at one or a few discrete crossing points rather than along their whole length.
+4.5 Diakinesis ("moving through")
+Maximal condensation: Chromosomes reach their most compact prophase-I state, becoming easily countable, discrete bivalents.
+Chiasma terminalization: Chiasmata often appear to move toward the chromosome ends (arms) as this stage proceeds — a real, visible repositioning, though the underlying mechanism is more about cohesion loss along the arms interior to the chiasma than a literal "sliding" of the crossover point itself.
+Nuclear envelope/spindle preparation: The nucleolus disappears; the nuclear envelope begins breaking down at the end of this stage (in a process broadly analogous to mitotic NEBD, §4.2 of Phase 1); the spindle apparatus, whose components have been maturing in the cytoplasm, is now ready to engage the bivalents.
+What a learner should see: a small number of compact, well-separated, X-shaped or cross-shaped bivalents (23 in humans) floating free in the nucleus just before the nuclear envelope disperses — visually this should look like a smaller-count, more separated version of a mitotic prometaphase, with the crucial structural difference that each unit is a paired bivalent, not a single chromosome.
+Confidence tag for §4 overall: the five-substage cytological sequence and its defining markers (SC assembly/disassembly timing, chiasma appearance) are CONFIRMED and consistent across the eukaryotic lineage broadly, though molecular timing figures (e.g., exact duration of each substage) are drawn substantially from mouse studies and human single-cell transcriptomic data specifically for oogenesis;[8],[9] the deep molecular detail of DSB formation/processing (§6) has been characterized primarily in budding yeast and mouse, with direct human biochemical confirmation more limited — flagged explicitly where relevant.
+
+5. Homologous Chromosome Pairing — Consolidated Mechanism
+(This section consolidates material introduced stage-by-stage in §4 and adds the requested frame-by-frame visualization sequence; it is not a full repeat of §4.)
+
+Homolog vs. sister chromatid, restated precisely: a homolog is the other inherited copy of a chromosome (maternal vs. paternal), similar in gene content but not identical in sequence (different alleles). A sister chromatid is an identical replication product of one chromosome. Only meiosis I pairs and separates homologs; mitosis and meiosis II never do either.
+
+How homologs find each other: this remains an area of active investigation, but several converging lines of evidence point to the following sequence:
+
+Chromosome ends anchor to the inner nuclear envelope via telomere-associated proteins.
+In many well-studied systems, telomeres cluster into a transient configuration (classically termed the "bouquet") on one region of the nuclear envelope during leptotene/early zygotene; this reorganization is thought to help restrict and accelerate the physical search for a homologous partner by limiting chromosome movement to a more tractable geometry rather than a fully random 3D search of the whole nucleus.
+Nuclear-envelope-associated, cytoskeleton-driven chromosome movements provide mechanical agitation that promotes correct pairing and helps resolve incorrect associations.
+At the molecular level, the DSB-dependent recombination machinery itself (§6) drives homology testing: a resected single-stranded DNA end must locate and test a homologous duplex sequence on the partner chromosome, which is arguably the actual molecular "recognition" event, occurring alongside and reinforcing the larger-scale chromosome movements above.
+Initial, patchy homolog associations (zygotene) are reinforced and locked in by synaptonemal complex polymerization, converting a provisional, exploratory alignment into a stable, full-length physical connection (pachytene).
+Synaptonemal complex — what it looks like and when:
+
+Structure (by electron microscopy): a tripartite, ladder-like structure — two lateral elements (one built on each homolog's chromosome axis, derived from the axial elements present since leptotene) connected by numerous transverse filaments to a central element running down the middle, giving the classic "railroad track" cross-section.[2],[3],[4]
+Forms: initiates in zygotene, complete by pachytene.
+Disappears: disassembles in diplotene, once its job (stabilizing full-length pairing while recombination completes) is done.
+How homologs stay connected physically, precisely: the SC itself is not what holds homologs together after diplotene — chiasmata (crossover sites) plus residual arm cohesion do that job once the SC is gone. The SC's function is temporally earlier: it stabilizes pairing while recombination is being completed.
+Human-specific relevance: defects in SC assembly or in the associated recombination machinery are directly linked to human infertility and pregnancy loss, and several SC component genes have documented human disease associations — this is a well-studied area specifically in human reproductive medicine, not solely inferred from model organisms.[3]
+Proposed frame-by-frame visualization sequence (for animator handoff):
+
+Two long, thin, separate chromatin threads (homologs) floating in the nucleus, each already faintly showing a beaded axis (leptotene).
+The two threads begin approaching each other at one or a few points; a short "zipper" starts closing between them (early zygotene).
+The zipper (SC) extends progressively along the chromosome length in both directions from the initiation point(s), like a zip fastener closing; some stretches remain open/unpaired while others are already closed (mid-zygotene) — multiple zippers may be closing simultaneously at different points along the same pair.
+The zipper reaches full length; the homolog pair is now a single, fully paired unit — visually two parallel rods fused along their entire length (pachytene).
+The zipper structure dissolves from the inside; the two homologs visibly separate/bow apart from each other, remaining attached only at a small number of discrete cross-over points (diplotene) — this is the frame where a learner should be able to count individual chiasmata.
+The bivalent condenses further into a compact X or cross shape, chiasmata visibly repositioning toward the arm tips, ready to engage the spindle (diakinesis).
+Confidence tag: SC structure/timing is CONFIRMED (validated across decades of EM and modern super-resolution/structural work, including direct human protein-complex structural studies[3]). The precise mechanism of the initial long-range homology search (bouquet/telomere-clustering contribution vs. recombination-driven testing) remains an ACTIVE RESEARCH AREA, and much of the bouquet-formation literature specifically is drawn from non-human model systems — flagged accordingly.
+
+6. Crossing-Over at Molecular Resolution
+The master distinction to hold onto throughout this section: the molecular recombination event, the visible chiasma, and the resulting genetic recombination are three different things that happen at three different times, observed by three different methods.
+
+What it is	When visible	How observed
+Molecular recombination event	The actual DNA breakage-and-repair biochemistry	Leptotene (break) through pachytene (resolution)	Molecular/biochemical assays, immunostaining of recombination proteins
+Visible chiasma	The cytological, physical manifestation — homologs still attached at that point	Diplotene onward	Light or electron microscopy
+Genetic recombination	The measurable outcome — offspring inheriting a new combination of alleles from that chromosome region	Only detectable across a generation, by genotyping	Genetic/genomic analysis
+Step-by-step molecular pathway
+Programmed double-strand break (DSB): SPO11, acting together with a partner-protein complex (in mammals, TOP6BL plus additional accessory factors including REC114, MEI4, and MER2/IHO1, recruited via the chromosome axis), makes a double-strand break, becoming covalently attached to the 5′ DNA ends it creates — a mechanism related to the DNA-cleaving activity of archaeal/type-II topoisomerases.[5],[6],[7] Recent biochemical reconstitution work confirms that a dimeric SPO11–TOP6BL assembly is required for a productive double-strand break in the mouse protein system studied.[6]
+DNA-end processing: SPO11 is removed (via an endonucleolytic step), and the DNA ends are resected by nuclease activity (including the MRN/MRX complex and additional exonucleases) to generate long 3′ single-stranded DNA overhangs.[5],[6]
+Strand invasion: The single-stranded 3′ overhang, coated by recombinase proteins (RAD51 and the meiosis-specific recombinase DMC1), searches for and invades a homologous duplex — specifically on the homologous chromosome, not the sister chromatid, which is the molecular event that actually enforces inter-homolog (rather than inter-sister) recombination and is essential to producing chiasmata between the correct partners.
+Homology testing and D-loop formation: the invading strand displaces one strand of the recipient duplex, forming a displacement loop (D-loop), and DNA synthesis extends the invading strand using the homolog as template.
+Joint-molecule intermediate formation: depending on pathway choice, this can mature into a double Holliday junction (dHJ) intermediate, physically linking the two homologs at that site.[5]
+Resolution — the crossover/non-crossover decision:
+Crossover (CO) pathway: the joint molecule is resolved (historically modeled via double-Holliday-junction resolution, with the "ZMM" group of proteins channeling a subset of sites into this pathway) to produce a reciprocal exchange of chromosome arms between the two homologs — this is a crossover.
+Non-crossover (NCO) pathway: the same initiating DSB can instead be resolved via synthesis-dependent strand annealing (SDSA), in which the invading strand is displaced and reanneals with the original break end without a reciprocal exchange — producing localized "gene conversion" without a crossover.[5]
+The decision at each individual DSB site is regulated, and only a minority of the many DSBs formed per meiosis mature into crossovers — most are repaired as non-crossovers.
+Chiasma formation: at sites resolved as crossovers, the physical exchange, combined with continuing sister-chromatid cohesion distal to that point, produces the visible chiasma described in §4.4.
+Crossover interference and assurance: crossovers are not randomly distributed — the presence of one crossover measurably suppresses the probability of another nearby ("interference"), while every bivalent is nonetheless virtually guaranteed at least one crossover ("crossover assurance"/the "obligate crossover"), which is itself required for correct homolog segregation at Metaphase/Anaphase I.[14],[15] The mechanistic basis of interference itself is explicitly unresolved — multiple competing models exist (including mechanical/chromosome-oscillation models and biochemical signal-spreading models along the chromosome axis), and current literature explicitly describes it as an unsolved problem.[14]
+What can be represented accurately in 3D
+The DSB, resection, and strand-invasion steps operate at a molecular (DNA/protein) scale far below anything a cell-level simulation would render directly as geometry; they are best represented as a schematic/diagrammatic molecular-detail layer (toggleable, as anticipated in Phase 1's zoom-architecture concept) rather than as literal 3D-modeled molecular structures moving through the main scene.
+The chiasma itself, by contrast, is a cell-biology-scale, cytologically real, directly visualizable structure and should be rendered as a first-class geometric object at the chromosome scale (§4.4, §8 object inventory).
+The crossover-vs-non-crossover decision point is a good candidate for an interactive "branching pathway" diagram (a discrete decision tree: DSB → CO or NCO) rather than a literal animated molecular scene, since the actual biochemical choice mechanism is still under active investigation and a single literal animation risks overstating certainty.
+Confidence tag: the overall break→resection→invasion→joint-molecule→resolution pathway is STRONGLY SUPPORTED, built substantially on budding yeast genetics and biochemistry, with mouse-specific biochemical confirmation of the core SPO11 cleavage step now available.[6] Human-specific biochemical reconstitution of these individual steps is much more limited than in yeast/mouse — human relevance is currently inferred primarily from human infertility genetics (mutations in orthologous genes causing meiotic failure) rather than from direct human biochemical reconstitution, and should be labeled as such if the simulation surfaces sourcing detail.[3] Crossover interference mechanism: UNKNOWN/ACTIVE RESEARCH AREA, explicitly.[14]
+
+7. Metaphase I
+A. Starting state. Diakinesis complete; 23 bivalents (each = 2 homologs × 2 sister chromatids = 4 chromatids per bivalent) present; nuclear envelope dispersing; spindle apparatus ready.
+
+B–D. Morphology and spatial arrangement. The spindle forms bipolarly exactly as in mitosis (two poles, astral/interpolar/kinetochore microtubules). Bivalents — not single chromosomes — align at the equatorial plate. This is the first major geometric difference from mitosis: the aligned units are paired homolog complexes, roughly twice the apparent mass of a single mitotic chromosome, each still visibly showing chiasmata connecting the two homologs.
+
+E. Movement/attachment — the mechanistic heart of reductional division. This stage answers the "why do sister chromatids behave differently from homologous chromosomes" question directly, via two independent, cooperating mechanisms:
+
+Sister kinetochore mono-orientation: unlike mitosis (where the two sister kinetochores of one chromosome face opposite poles), the two sister kinetochores of one homolog in meiosis I are geometrically fused/co-oriented to face the same pole, so they behave as a single functional unit that will move together. In budding yeast this is executed by a dedicated four-subunit monopolin complex (Csm1, Lrs4, Mam1, Hrr25) that physically cross-links the two sister kinetochores into one microtubule-binding interface.[13] Human/mammalian-specific note: no direct monopolin ortholog exists outside budding yeast; in mouse, an analogous but molecularly distinct function is carried out by the meiosis-specific kinetochore protein MEIKIN, which recruits PLK1 kinase to enforce mono-orientation and coordinate cohesion protection.[12],[13] The functional phenomenon (mono-orientation) is broadly conserved across yeast, Drosophila, maize, and mouse, but the underlying molecular machinery is not conserved in detail — this is a clear, explicit case where a mechanism is well characterized in model organisms (chiefly mouse for mammals) and should not be silently assumed identical in humans; a human MEIKIN ortholog is presumed by sequence conservation, but direct functional confirmation in human cells is considerably more limited than in mouse.[12],[13]
+Homolog biorientation via chiasmata: the two homologs of a bivalent, in contrast, do face opposite poles — but they can only do so because the chiasma (plus residual cohesion) is physically holding them together as a single mechanical unit against opposing poleward pulling forces, generating the tension the spindle assembly checkpoint monitors. A bivalent with no chiasma has no way to biorient correctly and is a direct precursor to nondisjunction (§8).
+F. Molecular machinery. REC8-containing cohesin (arm and centromeric pools now behaving differently — see §8); Shugoshin (SGO1/SGO2) with PP2A, already positioned at centromeres to protect centromeric REC8 from the cleavage that is about to remove arm cohesin;[10],[11] MEIKIN/monopolin-equivalent machinery; standard SAC components monitoring bivalent attachment exactly as they monitor sister-chromatid attachment in mitosis, but now checking for correct homolog-to-opposite-pole attachment of the whole bivalent unit.
+
+G. Visual appearance. 23 bivalents aligned at the plate, each clearly a paired, cross-shaped or X-shaped unit (not a simple rod), each showing its chiasma(ta) as a visible physical connection under tension between the two poles — this should look visually distinct from a mitotic metaphase plate, not merely a smaller copy of it.
+
+H. Simulation interactions. Side-by-side comparison view: mitotic metaphase (single chromosomes, sister kinetochores facing opposite poles) vs. meiotic Metaphase I (bivalents, sister kinetochores fused/facing the same pole) — this single comparison is probably the highest-value interactive moment in the entire meiosis simulation for correcting the sister/homolog confusion. Also: toggle chiasma visibility; select a bivalent and rotate to show sister-kinetochore fusion directly.
+
+I. Educational explanation. What: homolog pairs, not single chromosomes, align at the plate. Why: the whole point of meiosis I is to separate homologs, so the machinery must treat each homolog pair as the unit to be bioriented, while treating the two sisters within each homolog as a single, non-separating unit — the opposite pairing logic from mitosis. What causes it: mono-orientation machinery (co-opting sister kinetochores) plus chiasma-mediated physical linkage between homologs. If it failed: a bivalent lacking a chiasma, or with sister kinetochores that fail to mono-orient, cannot reliably biorient and is a leading cause of meiotic nondisjunction — clinically, this is a well-established contributor to human aneuploidy.
+
+Confidence tag: the phenomenon of mono-orientation and its dependence on chiasmata/cohesion is CONFIRMED broadly across eukaryotes; the specific mammalian molecular executor (MEIKIN/PLK1) is STRONGLY SUPPORTED in mouse specifically and should be presented as a mouse finding with presumed (not directly confirmed) human relevance.[12]
+
+8. Anaphase I
+A. Starting state. All bivalents bioriented (homolog-to-opposite-pole), SAC satisfied.
+
+B–D. Morphology. As in mitotic anaphase, poles begin separating and the cell elongates; the critical difference is entirely at the chromosome level.
+
+E. The core event — two-step cohesin release. Recall REC8 cohesin exists in two pools along each chromosome: arm cohesin and centromeric cohesin. At Anaphase I onset:
+
+APC/C-Cdc20 activation (triggered by SAC satisfaction, exactly as in mitosis) leads to securin destruction and separase activation.
+Separase cleaves arm REC8 only. Because arm cohesion was the physical basis of the chiasma, cleaving it releases the chiasma, allowing the two homologs to separate.
+Centromeric REC8 is protected from cleavage by Shugoshin (SGO1/SGO2)-recruited PP2A, which keeps that specific pool of cohesin dephosphorylated and therefore resistant to separase, at least through anaphase I.[10],[11] This has been directly demonstrated in mammalian (mouse) oocytes as well as in yeast systems.[11]
+Net result: homologs separate (arm cohesion gone, chiasma resolved) while sister chromatids of each homolog remain fully joined at the centromere and travel to the same pole together, still mono-oriented, still cohered.
+THE VISUALLY DECISIVE FRAME (explicit design requirement carried over from the master brief): at the instant of separation, the simulation must render, unambiguously and simultaneously:
+
+Two homologs pulling apart toward opposite poles — clearly two separate objects now, with no remaining connection between them.
+Each homolog, while moving, still visibly composed of two joined sister chromatids — a single object with an intact centromeric "pinch," not two separate rods.
+This should be reinforced with an explicit visual or label contrast at this exact moment: "SEPARATING → different chromosomes, different poles" applied to the homolog pair, and "STAYING TOGETHER → same chromosome, same pole" applied to the two sister chromatids within each moving unit. No other single frame in the entire meiosis sequence carries more risk of misinterpretation if left ambiguous.
+F. Molecular machinery. APC/C-Cdc20; securin; separase (cleaving arm REC8 only); Shugoshin-PP2A (protecting centromeric REC8); spindle motor/depolymerization machinery as in mitotic anaphase.
+
+G. Consequences of nondisjunction. If a bivalent failed to biorient (no chiasma, or mono-orientation failure), both homologs can travel to the same pole instead of separating — meiosis-I nondisjunction — producing a secondary oocyte/spermatocyte with an extra chromosome and one with a missing chromosome. This is mechanistically and clinically distinct from meiosis-II nondisjunction (§9), which instead reflects a failure of sister chromatid separation and is associated with different underlying cohesion defects (notably age-related loss of protected centromeric cohesion in human oocytes, covered fully in Phase 3).
+
+Confidence tag: the arm-vs-centromere two-step cohesin release model, and Shugoshin's protective role, are CONFIRMED and have been validated directly in mammalian (mouse) oocytes in addition to yeast and plant systems, making this one of the better cross-species-validated mechanisms in this entire document.[10],[11]
+
+9. Meiosis II
+Meiosis II proceeds through the same named substages as mitosis (Prophase II, Prometaphase II, Metaphase II, Anaphase II, Telophase II, Cytokinesis), and the underlying mechanics — spindle formation, kinetochore capture, biorientation, SAC monitoring, APC/C-triggered cohesin cleavage, furrow/plate formation — are essentially the mitotic mechanism (Phase 1, §4) applied a second time.
+
+What is genuinely different from mitosis:
+
+Starting ploidy: each cell entering meiosis II is already haploid (23 chromosomes, 46 chromatids) — there is no diploid stage at any point in meiosis II.
+No intervening S phase: the transition between meiosis I and meiosis II (sometimes called interkinesis when a brief gap exists) involves no DNA replication. Chromosomes may partially decondense and then recondense, or in some species remain condensed throughout, but chromatid number never doubles again.
+Sister kinetochores revert to bi-orientation: mono-orientation was a meiosis-I-specific state; in meiosis II sister kinetochores behave exactly as in mitosis, attaching to opposite poles.
+Cohesin protection is lifted: centromeric REC8, protected through meiosis I, is deprotected (Shugoshin displacement/removal, or in some systems tied to lack of renewed tension/APC/C activity) so that it can finally be cleaved by separase at Anaphase II — this is the step that finally releases sister chromatids from each other.[10],[11]
+What a learner should see, restated for clarity: at Anaphase II, the visual event is sister chromatids separating — this should look like a smaller-scale, haploid-number replay of mitotic anaphase (Phase 1 §4.4), and the simulation should make the visual parallel to mitotic anaphase explicit, precisely because the mechanism really is the same.
+Cytokinesis asymmetry (human-specific preview): in human oogenesis specifically, both meiotic divisions are asymmetric, producing one large cell and one small polar body each time — covered fully in Phase 3; in spermatogenesis, cytokinesis is symmetric at both divisions.
+Confidence tag: CONFIRMED; meiosis II is among the most straightforward mechanisms in this document precisely because it re-uses machinery already validated for mitosis.
+
+10. Sources of Genetic Variation
+Mechanism	What it does	Interactive representation idea
+Crossing-over	Exchanges DNA segments between maternal and paternal homologs, creating chromosomes with new allele combinations not present in either parent	Show the same bivalent resolving with a crossover in one arm vs. no crossover, side by side, and let the learner see the resulting chromatids carry different combinations of two marked loci
+Independent assortment	Each homolog pair orients randomly with respect to "which pole gets the maternal copy" independently of every other pair — for 23 human chromosome pairs this alone generates 2²³ (over 8 million) possible chromosome combinations per gamete, before recombination is even considered	Let the learner "flip" the orientation of each bivalent at the metaphase I plate (as the master brief itself proposes) and observe the resulting combination change in the two daughter cells
+Random homolog orientation (mechanistically the same phenomenon as independent assortment, viewed at the single-bivalent level)	Which specific pole a given homolog faces at Metaphase I is not linked to any other bivalent's orientation	Same interactive mechanism as above; worth stating as its own line because learners often don't realize "independent assortment" and "which way the bivalent happens to be facing" are the same fact described at two different scales
+Recombination (as a downstream genetic outcome, distinct from the molecular crossing-over event itself, §6)	The measurable shuffling of alleles between generations that results from crossing-over	Best represented as a two-generation punnett-style outcome view rather than a single-cell animation, since it is a genetic-outcome concept, not a cell-biology-visual one
+Random fertilization	Not a meiotic event itself, but compounds the variation above by combining any one of a very large number of possible sperm genotypes with any one of a very large number of possible egg genotypes	Out of scope for a meiosis simulation proper; worth a one-line mention only, deferred to any future fertilization-focused module
+Confidence tag: CONFIRMED; this is basic, quantitatively well-established Mendelian/cytological genetics, not an area of live scientific dispute.
+
+11. Chromosome-State Table — Full Meiotic Sequence (human, starting 2n = 46)
+Stage	Ploidy	Chromosome count	Chromatid count	DNA content	Homologs paired?	Sister chromatids joined?	Nuclear envelope	Spindle	Cell number
+Premeiotic G1	2n	46	46	2C	No	N/A	Intact	Absent	1
+Premeiotic S (complete)	2n	46	92	4C	No	Yes	Intact	Absent	1
+Leptotene	2n	46	92	4C	Beginning	Yes	Intact	Absent	1
+Zygotene	2n	46	92	4C	In progress (partial SC)	Yes	Intact	Absent	1
+Pachytene	2n	46 (23 bivalents)	92	4C	Yes (full SC)	Yes	Intact	Absent	1
+Diplotene	2n	46 (23 bivalents)	92	4C	Yes (chiasmata only, SC gone)	Yes	Intact	Absent	1
+Diakinesis	2n	46 (23 bivalents)	92	4C	Yes (chiasmata)	Yes	Breaking down	Forming	1
+Metaphase I	2n	46 (23 bivalents)	92	4C	Yes	Yes	Absent	Complete, bipolar	1
+Anaphase I	2n → resolving to n per pole	46 separating into 2×23	92 (46 per pole)	4C (2C per future cell)	No (separating)	Yes — sisters stay joined	Absent	Elongating	1 (dividing)
+Telophase I / Cytokinesis I	n (each daughter)	23 (each daughter)	46 (each daughter, 2 each)	2C (each daughter)	N/A	Yes	Re-forming (variable by species/cell type)	Disassembling	1 → 2
+Prophase II	n	23	46	2C	N/A	Yes	Variable (may not fully re-form)	Reforming	2 (independent)
+Metaphase II	n	23	46	2C	N/A	Yes (centromere)	Absent	Complete, bipolar	2
+Anaphase II	n → n per resulting cell	23→46 per original cell (23 per pole)	46 becoming independent chromosomes	2C → 1C per resulting cell	N/A	No — cleaved, exactly like mitotic anaphase	Absent	Elongating	2 (each dividing)
+Telophase II / Cytokinesis II	n (each of 4 final cells)	23	23	1C	N/A	N/A	Re-forming	Disassembling	4 total
+12. 3D Object Inventory — Meiosis-Specific Additions
+(Extends the Phase 1 inventory; objects already defined there — chromosome, centromere, kinetochore, centrosome, spindle classes, cohesin, condensin — are not repeated.)
+
+Object	Definition	Scale	Parent	Appears	Disappears	Moves?	Selectable?	Suggested label
+Bivalent (tetrad)	A pair of synapsed/associated homologous chromosomes (4 chromatids total)	~1–10 µm	Nucleus	Zygotene (forming)	Anaphase I (splits into 2 homologs)	Yes, as a unit until anaphase I	Yes	"Bivalent" / "Homolog pair"
+Synaptonemal complex (axial/lateral elements)	Proteinaceous axis running along each homolog, scaffolding chromatin loops	~nm–µm (thread-like)	Chromosome axis	Leptotene	Diplotene (disassembles)	Tracks chromosome	Optional (molecular-detail layer)	"Chromosome axis"
+Synaptonemal complex (central element)	Transverse-filament-connected central structure joining the two lateral elements	~100 nm width	Between paired lateral elements	Zygotene	Diplotene	N/A	Optional	"Synaptonemal complex"
+Recombination nodule	Electron-dense protein assembly marking a site of DSB processing/recombination	~50–100 nm	Chromosome axis / SC	Leptotene/zygotene (early) or pachytene (late)	Resolved into chiasma or fully repaired site	No	Optional	"Recombination site"
+Chiasma	Visible physical connection between homologs at a resolved crossover site	~sub-µm	Bivalent	Diplotene	Anaphase I (resolved by arm-cohesin cleavage)	Moves with chromosome arms; appears to "terminalize" toward tips	Yes	"Chiasma"
+REC8 cohesin (meiosis-specific)	Meiosis-specific cohesin complex (replaces RAD21)	Molecular (nm)	Chromosome	Premeiotic S phase	Arm pool: anaphase I; centromeric pool: anaphase II	N/A	Optional	"Meiotic cohesin (REC8)"
+Mono-orientation machinery (monopolin/MEIKIN-equivalent)	Complex fusing sister kinetochores into one microtubule-binding unit	Molecular (nm)	Kinetochore pair	Metaphase I preparation	Removed/inactivated before meiosis II	N/A	Optional	"Sister-kinetochore fusion"
+Polar body	Small daughter cell produced by asymmetric cytokinesis (human female-specific; detailed in Phase 3)	~5–10 µm	Cytoplasm (post-division)	Telophase I (first polar body), Telophase II (second polar body)	May degenerate	No	Yes	"Polar body"
+13. Event Inventory — Meiosis-Specific Events
+ID	Event	Prerequisite	Trigger	Structures involved	Duration (human, approximate)*	Fixed or variable?	Failure condition
+E-Me01	Premeiotic DNA replication	Mitotic-style G1/S entry, but with meiosis-specific cohesin loading	CDK/DDK activity	REC8 cohesin, replisome	Comparable to mitotic S phase	Variable	Un-replicated regions entering meiosis
+E-Me02	Chromosome axis formation	Post-replication	Axis protein + REC8 recruitment	Chromosome axis proteins	Leptotene	Variable	Weak axis → downstream pairing/recombination defects
+E-Me03	Programmed DSB formation	Axis formed	SPO11/TOP6BL complex activity	SPO11, chromatin	Leptotene	Variable, but genome-wide, numerous per cell	Too few DSBs → failure of pairing/synapsis; too many → genome instability
+E-Me04	Homolog pairing begins	DSBs forming; telomere/nuclear reorganization	Combination of chromosome movement and homology search	Telomeres, nuclear envelope, resected DSB ends	Leptotene→zygotene	Variable	Persistent unpaired ("asynapsed") chromosomes
+E-Me05	Synaptonemal complex assembly	Initial pairing	SC protein polymerization from pairing sites	SC lateral/central elements	Zygotene→pachytene	Variable	Incomplete synapsis, associated with human infertility
+E-Me06	Crossover/non-crossover resolution	Strand invasion complete	ZMM pathway (CO) vs. SDSA (NCO)	Joint molecule/Holliday junction intermediates	Pachytene	Variable per site; genome-wide pattern shows interference	No crossover on a bivalent → high nondisjunction risk
+E-Me07	Chiasma formation	Crossover resolved	Continued arm cohesion distal to crossover site	Chiasma	Visible from diplotene	Variable count/position	—
+E-Me08	SC disassembly	Recombination substantially complete	Regulated removal of SC proteins	SC	Diplotene	Variable	Premature disassembly linked to recombination defects
+E-Me09	Sister-kinetochore mono-orientation established	Approaching metaphase I	Monopolin/MEIKIN-equivalent recruitment	Kinetochores	Late prophase I→metaphase I	Variable	Bi-orientation of sisters at MI → equational (not reductional) error
+E-Me10	Bivalent biorientation	Mono-orientation established, chiasma present	Spindle capture + tension sensing (SAC)	Bivalent, spindle	Metaphase I	Variable	Persistent unaligned bivalent
+E-Me11	Arm-cohesin cleavage / homolog separation	SAC satisfied	APC/C-Cdc20 → separase, cleaving arm REC8 only	REC8 (arm pool), separase	Anaphase I onset	Fixed mechanism	Failure to cleave → homologs fail to separate
+E-Me12	Centromeric cohesin protection	Established before metaphase I	Shugoshin-PP2A dephosphorylation of centromeric REC8	SGO1/SGO2, PP2A, REC8	Maintained through meiosis I	Fixed mechanism, must persist correctly	Premature loss → sister chromatids separate too early (equational error at MI)
+E-Me13	First polar body formation (human female-specific; full detail in Phase 3)	Anaphase/telophase I	Highly asymmetric cytokinesis	Contractile ring, cortex	Telophase I	Variable	—
+E-Me14	Centromeric cohesin deprotection	Meiosis I complete	Loss of Shugoshin protection (mechanism differs somewhat by species)	SGO1/SGO2, REC8	Interkinesis→metaphase II	Variable	Premature deprotection → sister separation before meiosis II
+E-Me15	Sister chromatid separation (meiosis II)	Bi-orientation + SAC satisfaction	APC/C-Cdc20 → separase, now cleaving centromeric REC8	REC8 (centromeric pool), separase	Anaphase II	Fixed mechanism	Nondisjunction at MII
+*Timing figures for human meiosis vary enormously by sex (years/decades in female prophase I vs. ~2–3 weeks in male) and are covered with full human-specific detail in Phase 3 (oogenesis/spermatogenesis); figures here describe relative sequence, not absolute duration.
+
+14. Scientific Uncertainty Notes — Meiosis Scope
+Topic	Status	Note
+Long-range homology search mechanism (bouquet contribution vs. recombination-driven testing)	ACTIVE RESEARCH AREA	Multiple contributing mechanisms are proposed; relative importance of each is not fully settled, and much supporting data is from non-human model systems.[2]
+Crossover interference mechanism	UNKNOWN / open problem, explicitly described as such in current literature	Multiple competing models (mechanical/oscillatory, biochemical signal-spreading); do not present any single model as settled fact in the simulation.[14],[15]
+Mammalian sister-kinetochore mono-orientation executor (MEIKIN pathway)	STRONGLY SUPPORTED in mouse; human confirmation more limited	Presented above with explicit mouse-vs-human flagging; do not silently assume the mouse mechanism is proven identical in human cells.[12],[13]
+Precise molecular detail of DSB formation/processing	STRONGLY SUPPORTED, substantially yeast/mouse-derived	Human-specific biochemical reconstitution of these exact steps is limited; human relevance is inferred largely from infertility genetics rather than direct biochemistry.[3],[6]
+Exact human crossover counts/distribution	SIMPLIFIED MODEL if stated as fixed numbers	Crossover number varies by chromosome, by individual, and notably by sex (well-documented sex difference in human recombination rate); avoid presenting one fixed "X crossovers per meiosis" figure as universal.
+Chiasma terminalization mechanism	SIMPLIFIED MODEL as commonly depicted	The visible "sliding toward the tips" is a real cytological observation, but the underlying mechanism is more precisely a loss of cohesion interior to the chiasma than literal movement of the crossover site — worth stating precisely rather than only showing the simplified visual.
+15. Bibliography — Phase 2 Sources
+[1]: Alberts B, Johnson A, Lewis J, et al. Molecular Biology of the Cell, "Meiosis." NCBI Bookshelf. https://www.ncbi.nlm.nih.gov/books/NBK26840/ [2]: Cesar dos Santos F, Kim Y. Structure and function of the synaptonemal complex. Journal of Cell Biology, 2025. https://rupress.org/jcb/article/225/5/e202511222/281701/ [3]: Gao Q, et al. Synaptonemal Complex in Human Biology and Disease. (review). NCBI PMC. https://www.ncbi.nlm.nih.gov/pmc/articles/PMC10341275/ [4]: Synaptonemal complex: The structural basis for meiosis I. Current Topics in Developmental Biology (book chapter), 2025. https://www.sciencedirect.com/science/chapter/bookseries/abs/pii/S0070215326000141 [5]: Yadav VK, Claeys Bouuaert C. Mechanism and Control of Meiotic DNA Double-Strand Break Formation in S. cerevisiae. Frontiers in Cell and Developmental Biology, 2021. https://www.ncbi.nlm.nih.gov/pmc/articles/PMC7968521/ [6]: Zheng Z, Zheng L, Arter M, et al. Reconstitution of SPO11-dependent double-strand break formation. 2024/2025. https://pmc.ncbi.nlm.nih.gov/articles/PMC11922745/ [7]: Lam I, Keeney S. Spo11 and the Formation of DNA Double-Strand Breaks in Meiosis. Cold Spring Harbor Perspectives in Biology. https://pubmed.ncbi.nlm.nih.gov/21927624/ [8]: Wang X, Pepling ME. Regulation of Meiotic Prophase One in Mammalian Oocytes. Frontiers in Cell and Developmental Biology, 2021. https://www.ncbi.nlm.nih.gov/pmc/articles/PMC8172968/ [9]: Transcriptional progression during meiotic prophase I reveals sex-specific features and X chromosome dynamics in human fetal female germline. NCBI PMC. https://www.ncbi.nlm.nih.gov/pmc/articles/PMC8428764/ [10]: Berenguer I, et al. Shugoshin-2 is essential for the completion of meiosis but not for mitotic cell division in mice. Genes & Development, 2008. https://genesdev.cshlp.org/content/22/17/2400.full [11]: Argüello-Miranda O, et al. Deprotection of centromeric cohesin at meiosis II requires APC/C activity but not kinetochore tension. NCBI PMC. https://www.ncbi.nlm.nih.gov/pmc/articles/PMC8013787/ [12]: Kim J, Ishiguro K, Nambu A, et al. Meikin is a conserved regulator of meiosis-I-specific kinetochore function. Nature, 2015. https://www.nature.com/articles/nature14097 [13]: Meiosis I kinase regulators: conserved orchestrators of reductional chromosome segregation (review). NCBI PMC. https://pmc.ncbi.nlm.nih.gov/articles/PMC7116124/ [14]: On the origin of crossover interference: A chromosome oscillatory movement (COM) model. Molecular Cytogenetics, 2011. https://www.ncbi.nlm.nih.gov/pmc/articles/PMC3103480/ [15]: Crossover interference/assurance review. Frontiers in Cell and Developmental Biology. https://www.frontiersin.org/journals/cell-and-developmental-biology/articles/10.3389/fcell.2021.681123/full
+
+(Phase 1's bibliography — NCBI Bookshelf Mitosis/Cytokinesis chapters, OpenStax, Musacchio 2015, Peters & Nishiyama 2012, Hirano 2012, etc. — remains fully applicable to shared concepts like cohesin/condensin/spindle machinery and is not repeated here; a single merged bibliography will close out Phase 3.)
+
+16. Roadmap — Phase 3
+Phase 3 will cover: human female oogenesis (embryonic germ-cell origin through fetal meiotic arrest through puberty-driven folliculogenesis through the LH-surge signaling cascade — CNP/NPPC–NPR2–cGMP–PDE3A–MPF — through ovulation and fertilization-triggered completion of meiosis II); human male spermatogenesis and its comparison with oogenesis; the full anatomical zoom path from whole body down to chromosome; the master mitosis-vs-meiosis comparison table; the zoom-level architecture (Level 0–11); the context-aware labeling system; the complete interaction taxonomy; the failure/error-state catalog (nondisjunction patterns, checkpoint failures, age-related human aneuploidy); the real-vs-simulation-vs-educational time framework; and a single consolidated bibliography and open-questions list spanning all three phases.
+
+Say the word when you want Phase 3, or flag anything in Phase 1 or 2 you'd like expanded, corrected, or re-sourced first.
+
+
+
+
+Biological Simulation Specification — Phase 3: Human Oogenesis, Spermatogenesis & Reproductive Anatomy
+Document status: Phase 3 of 4. Builds on Phase 1 (cell cycle + mitosis) and Phase 2 (meiosis core + Prophase I + crossing-over). This phase covers the human-specific biology the master brief explicitly said not to oversimplify: female oogenesis from embryonic origin through fertilization, the macroscopic female anatomical zoom path, male spermatogenesis, and a male/female comparison. The master mitosis-vs-meiosis table, the zoom-level architecture, the context-aware labeling system, the interaction taxonomy, the failure/error-state catalog, the real/simulation/educational time framework, and a single consolidated bibliography are deferred to Phase 4 — this phase is biology-only, matching the pattern of Phases 1–2.
+
+1. Human Female Oogenesis — Complete Timeline
+Oogenesis is not one continuous process filmed at constant speed — it is a process with a multi-decade pause built into it. The stages below are presented in strict chronological order, and each is flagged for whether the underlying evidence is human-specific or inferred from mammalian models (chiefly mouse), per the master brief's requirement never to silently generalize across species.
+
+1.1 Embryonic origin and migration
+Origin: Primordial germ cells (PGCs) are specified early in human embryogenesis and are first identifiable extraembryonically before migrating into the embryo proper.
+Migration: PGCs migrate from their extraembryonic origin, cross the developing hindgut/mesentery, and colonize the paired genital ridges — in humans, the genital ridge is first recognizable as a thickening of coelomic epithelium late in the 4th week of gestation, with a denser mesenchymal ridge forming by the 5th week.[15],[16]
+Gonadal colonization and oogonia formation: once PGCs reach the genital ridge, they are reclassified as oogonia. Oogonia proliferate mitotically at a markedly higher rate than migrating PGCs and — notably — do so with incomplete cytokinesis, remaining connected through intercellular bridges as a syncytial "nest" of interconnected cells, a detail with real visual/simulation relevance (oogonial nests should not be rendered as fully separate cells during this window).[14],[16] In humans, this mitotic proliferation phase runs from roughly the 9th week of gestation to about the 20th week.[16]
+Entry into meiosis: starting partway through this proliferative window, oogonia begin exiting mitosis and entering meiotic prophase I, becoming primary oocytes. This transition is asynchronous — at any given time in fetal development, the ovary contains a mixture of still-proliferating oogonia and oogonia that have already entered meiosis, which is itself a notable visual/simulation point (not a clean, synchronized switch).
+Confidence tag: the migration route and general timing are CONFIRMED from direct human embryological studies (a genuine strength of this particular topic — much of the timeline is human-derived, not extrapolated from mouse).[15],[16]
+
+1.2 Prenatal meiotic prophase I and the diplotene/dictyate arrest
+Fetal oocytes proceed through leptotene, zygotene, and pachytene (Phase 2, §4) during the second trimester, with full synapsis and the bulk of recombination completed prenatally.
+Every oocyte a female will ever have completes this program before birth — no new oocytes are formed after a finite prenatal/perinatal window; this is a foundational, frequently-cited (and, as discussed in Phase 2, occasionally revisited) fact of female reproductive biology.
+Oocytes then arrest in diplotene, in a specific chromatin/nuclear configuration termed the dictyate stage, characterized by a large, decondensed nucleus historically called the germinal vesicle (GV).
+Timing, human-specific: this arrest begins around the time of birth and, for any individual oocyte destined to be ovulated, can persist for decades — potentially on the order of 50 years for the oocytes ovulated latest in a woman's reproductive lifespan.[14] (Phase 2 §4.4 already flagged this; it is restated here because it is the hinge point of the entire oogenesis timeline.)
+Primordial follicle formation: as germ-cell nests break down, individual oocytes become surrounded by a single layer of flattened somatic (pre-granulosa) cells, forming the primordial follicle — the storage/dormancy unit that will house that specific oocyte until it is either ovulated or lost to atresia, potentially decades later.[14]
+1.3 Postnatal maintenance of arrest
+The dictyate/diplotene arrest is actively maintained, not merely a passive pause — the oocyte's own intrinsically low levels of key cell-cycle activators (insufficient active CDK1/cyclin B, i.e., MPF) keep it incompetent to resume meiosis on its own even before any external follicular signaling is considered.
+The surrounding follicular somatic cells (see §1.4) form the maintenance environment: even once an oocyte becomes biochemically capable of resuming meiosis, active paracrine signaling from those somatic cells (§1.5) continues to hold meiosis in check until the appropriate hormonal trigger arrives.
+The great majority of primordial follicles formed prenatally never reach ovulation; most are lost to atresia (programmed follicle/oocyte death) at various stages across a woman's reproductive lifespan — ovulation each cycle draws from, but does not otherwise deplete in any orderly way, this large dormant reserve.
+1.4 Puberty onward — folliculogenesis
+Once a primordial follicle is recruited out of dormancy (a process that can begin at essentially any point after formation, independent of puberty itself, though ovulation requires the hormonal environment established at puberty), it progresses through a defined structural sequence:[12],[13]
+
+Follicle stage	Structural definition	Gonadotropin dependence
+Primordial	Oocyte + single layer of flattened (squamous) pre-granulosa cells	Independent
+Primary	Oocyte + single layer of cuboidal granulosa cells	Independent
+Secondary (preantral)	Oocyte + multiple layers of cuboidal granulosa cells + emerging theca layer	Independent
+Early antral / tertiary	Fluid-filled antral cavity begins forming within the granulosa layers	Increasingly dependent
+Preovulatory (Graafian)	Large fluid-filled antrum, oocyte suspended eccentrically within a mound of cumulus cells (cumulus oophorus)	Fully dependent (LH surge required for final maturation and ovulation)
+Timing — an explicit case of documented scientific disagreement, as the master brief requires flagging: historical estimates (based on cross-sectional histological counting) held that the full human journey from primordial to preovulatory follicle takes over 300 days. More recent evidence — from ovarian tissue cryopreservation/transplantation outcomes and human ovarian xenograft studies — suggests a substantially shorter total, on the order of 90–130 days from primordial to antral stages. Both figures appear in current literature; this document presents both rather than silently picking one.[12]
+
+1.5 Meiotic resumption — the LH surge signaling cascade
+This is the molecular pathway explicitly requested for deep treatment, and it resolves a genuinely elegant piece of biology: how a signal reaching somatic cells around the oocyte ultimately flips a cell-cycle switch inside the oocyte, across a physical gap-junction connection.
+
+Maintaining arrest (before the LH surge):
+
+FSH signaling (with contribution from estrogen/estrogen-receptor signaling) drives mural granulosa cells (the outer granulosa layer, lining the follicle wall) to produce C-type natriuretic peptide (CNP, encoded by the gene NPPC).[1],[3]
+CNP diffuses locally and binds its receptor, NPR2 (a guanylyl cyclase), on the cumulus cells (the granulosa cells immediately surrounding the oocyte).
+Activated NPR2 converts GTP to cGMP.
+cGMP diffuses from cumulus cells into the oocyte itself through gap junctions (built substantially of connexin 37/Cx37 and related connexins).
+Inside the oocyte, cGMP inhibits phosphodiesterase 3A (PDE3A) — the enzyme that would otherwise degrade cAMP.
+With PDE3A inhibited, oocyte cAMP (continuously produced via a constitutively active oocyte receptor, GPR3, driving adenylyl cyclase) stays high.
+High cAMP keeps protein kinase A (PKA) active in a configuration that keeps CDK1/cyclin B (MPF) inactive — the oocyte stays arrested at the GV/dictyate stage.[1],[2]
+Triggering resumption (the LH surge itself):
+
+The LH surge acts on LH receptors on mural granulosa/theca cells (not on the oocyte directly — the oocyte itself lacks LH receptors, which is precisely why this indirect, multi-cell relay exists at all).
+LH signaling rapidly dephosphorylates and inactivates NPR2 in the cumulus cells and reduces CNP production in mural granulosa cells, cutting off cGMP production/supply at its source.
+In parallel, LH-triggered signaling activates EGF/EGF-like growth factor pathways that close the gap junctions (partly via connexin 43/Cx43 closure) linking cumulus cells to the oocyte, physically cutting off the remaining cGMP supply route.
+Without incoming cGMP, oocyte PDE3A becomes active, rapidly degrading oocyte cAMP.
+Falling cAMP releases the brake on CDK1/cyclin B (MPF) activation (via the same Wee1/Myt1-inhibition, Cdc25-activation switch logic described for mitotic G2/M in Phase 1, §3.3, operating on the oocyte's own long-dormant MPF pool).
+Active MPF drives germinal vesicle breakdown (GVBD) — the oocyte-specific equivalent of nuclear envelope breakdown — and chromatin, still held at diplotene/dictyate, proceeds through diakinesis and spindle formation exactly as described generically in Phase 2, §4.5 and §7.[2]
+Confidence tag: this pathway is STRONGLY SUPPORTED and has been characterized across multiple mammalian species (mouse, bovine, porcine) with direct human confirmation specifically for the estrogen-receptor/NPPC/NPR2 regulatory link, reported in human granulosa cells.[3] The most detailed step-by-step biochemical dynamics (exact timing of NPR2 dephosphorylation, gap-junction closure kinetics) are drawn substantially from mouse follicle studies and should be labeled as mammalian-model-derived where the simulation surfaces this level of detail.[1],[2]
+
+1.6 Meiosis I completion — extreme cytokinetic asymmetry
+Human (and mammalian) oocyte meiosis I divides the cytoplasm with almost total asymmetry — this is a real, defining, and visually critical feature that distinguishes oocyte meiosis from ordinary mitosis or from spermatocyte meiosis:
+
+The Meiosis I spindle assembles not at the cell center (as in mitosis) but migrates to, and anchors at, a position immediately beneath the oocyte cortex — driven substantially by cytoplasmic actin filaments (nucleated by Formin-2 and Spire-family actin nucleators) rather than by the microtubule-motor-based centering mechanisms used in most mitotic cells.[11]
+When homologs separate at Anaphase I, the resulting cytokinesis produces one very large cell (retaining nearly all of the cytoplasm, organelles, and maternal RNA/protein stores) and one tiny first polar body — essentially a minimal packet containing one set of chromosomes and almost no cytoplasm.
+This asymmetry is not incidental — it exists specifically to conserve the oocyte's large cytoplasmic reserve (needed to support the earliest stages of embryonic development) while still correctly discarding one full chromosome set.
+The resulting large cell, now haploid at the chromosome-number level but still carrying duplicated (2-chromatid) chromosomes, is the secondary oocyte (Phase 2, §2 chromosome-state table applies directly here: n, 23 chromosomes, 46 chromatids, 2C DNA).
+Confidence tag: the actin-driven spindle migration mechanism has been characterized primarily in mouse oocytes;[11] the resulting extreme cytokinetic asymmetry itself is directly observed in human oocytes and is standard clinical/embryological knowledge (visible in every human IVF cycle as the first polar body).
+
+1.7 Metaphase II arrest — the second, independent pause
+Immediately upon completing meiosis I, the secondary oocyte proceeds into meiosis II — but only as far as metaphase. It arrests there a second time, and this arrest — unlike the multi-decade prophase I arrest — is what defines the oocyte as "mature" and ovulation-ready.
+
+Mechanism — Cytostatic Factor (CSF): a biochemical activity, historically named before its molecular identity was known, that stabilizes MPF (CDK1/cyclin B) activity at a high, arrest-sustaining level. In mammals, a central molecular component of CSF is the protein Emi2, which inhibits the APC/C (the same anaphase-triggering ubiquitin ligase described for mitosis in Phase 1 and for meiosis I in Phase 2) by blocking its Cdc20 cofactor.[4],[5] With APC/C inhibited, cyclin B is never degraded, MPF activity never falls, and the cell simply cannot proceed past metaphase.
+Species scope: this arrest is described in the literature as occurring in humans and essentially all mammals studied, though the molecular Emi2/APC/C mechanism itself has been established chiefly in mouse and frog (Xenopus) systems and is inferred, by conservation, to operate similarly in humans.[5]
+Biological rationale: this arrest exists specifically to prevent parthenogenetic activation (uncontrolled development without fertilization) while simultaneously ensuring the egg is fully "primed" — spindle assembled, chromosomes aligned — and can complete division essentially immediately once fertilization actually occurs, rather than needing to rebuild the meiotic machinery from scratch.
+What a learner should see: a fully formed Metaphase II spindle, anchored at the oocyte cortex, chromosomes aligned — visually similar to an ordinary metaphase, but the simulation should convey that this cell is deliberately "held" in this exact configuration, potentially for many hours, awaiting an external signal.
+1.8 Ovulation — the anatomical handoff
+Ovary → follicle → secondary oocyte → ovulation → oviduct/fallopian tube, as explicitly requested:
+
+The LH surge that triggered meiotic resumption (§1.5) also triggers the follicular rupture process itself — proteolytic and structural remodeling of the follicle wall and overlying ovarian surface epithelium.
+The mature (Graafian) follicle ruptures at the ovarian surface, releasing the secondary oocyte — still surrounded by its cumulus cell mass (cumulus oophorus/corona radiata) — into the peritoneal space immediately adjacent to the fimbriated (finger-like) end of the fallopian tube.
+Ciliary and muscular activity of the fallopian tube fimbriae sweeps the oocyte–cumulus complex into the tube's ampulla, the tube's widened segment and the normal, expected site of fertilization.
+1.9 Fertilization and completion of meiosis II
+Fertilization does not merely deliver paternal DNA — it is the specific trigger that finally releases the second, metaphase-II arrest, and the master brief explicitly asked this not be oversimplified:
+
+Sperm–oocyte membrane fusion. After penetrating the corona radiata and zona pellucida (the oocyte's specialized extracellular coat), the sperm's plasma membrane fuses with the oocyte's plasma membrane.
+Delivery of the sperm-specific trigger. The fusing sperm delivers phospholipase C zeta (PLCζ), a sperm-specific enzyme, into the ooplasm. Direct evidence supports PLCζ (rather than the previously proposed candidate PAWP) as the principal physiological trigger, and — notably — this has been directly confirmed for human PLCζ specifically, including the finding that human PLCζ is even more potent than mouse PLCζ at triggering the relevant response, and that human genetic mutations disrupting PLCZ1 cause a specific, recognized form of male infertility due to failed oocyte activation.[8],[9]
+Calcium oscillations. PLCζ generates repeated, oscillatory releases of calcium from intracellular (ER) stores — not a single spike, but a train of oscillations typically beginning 20–35 minutes after sperm–oocyte contact and continuing for several hours.[7]
+Downstream signaling — CaMKII. The calcium oscillations activate CaMKII (calcium/calmodulin-dependent protein kinase II), whose activity itself oscillates in step with the calcium signal.
+CSF release, mechanistically. CaMKII activity leads to degradation of Emi2 (via a phosphorylation-dependent pathway that recruits Polo-like kinase 1 to mark Emi2 for destruction), removing Emi2's inhibition of APC/C-Cdc20.[4]
+Anaphase II proceeds. APC/C-Cdc20, finally unleashed, triggers securin destruction, separase activation, and cleavage of the (by now deprotected) centromeric REC8 cohesin — exactly the mitosis-like mechanism described generically in Phase 2, §9. Sister chromatids separate.
+Second polar body extrusion. As in meiosis I, this division is extremely asymmetric — nearly all cytoplasm stays with the egg, and a second small polar body is extruded.
+Additional roles for calcium influx. Calcium influx across the plasma membrane (not just release from internal stores) has been shown, in mouse studies, to be specifically required for correct second-polar-body extrusion — without it, fertilized eggs can still exit MII but fail to properly separate the second polar body, instead ending up with three pronuclei rather than the normal two, a striking and clinically relevant failure mode.[10]
+Pronuclear formation and completion. Falling MAPK/Mos pathway activity (alongside falling MPF) allows the maternal chromosomes to decondense and form the female pronucleus; the sperm-derived chromatin, meanwhile, decondenses and forms the male pronucleus. The two pronuclei — genetically complete but not yet fused into one nucleus — are the hallmark sign, checked in every human IVF cycle, that fertilization has succeeded. Pronuclei are typically visible within about 4–6 hours of the onset of calcium oscillations.[7]
+Confidence tag: the PLCζ-calcium-oscillation-CaMKII-Emi2-APC/C pathway is STRONGLY SUPPORTED, and — unusually for this document — several of its most central claims (PLCζ as the human sperm factor, human PLCZ1 infertility mutations) are directly confirmed in human cells/patients rather than only inferred from mouse, which is worth flagging explicitly as a point of higher confidence than most of the rest of this specification.[8],[9] The precise molecular detail of the second-polar-body/three-pronuclei calcium-influx finding is mouse-specific.[10]
+
+2. Human Female Anatomical Context — The Macroscopic Zoom Path
+Level	Structure	Scale	Visual appearance	Surrounding structures	Suggested label
+0	Human body	~1.7 m	Whole-body reference	—	"Human body"
+1	Female reproductive system	~15–20 cm span	Uterus, paired ovaries, paired fallopian tubes, cervix, vagina	Pelvic cavity, bladder, rectum	"Reproductive system"
+2	Ovary	~3 cm × 1.5 cm × 1 cm	Almond-shaped, whitish-pink; surface pitted/scarred with corpora albicantia from past ovulations	Fallopian tube fimbriae adjacent; suspended by ligaments	"Ovary"
+3	Ovarian cortex	Outer ~few mm layer	Dense connective-tissue stroma studded with follicles at every stage	Ovarian medulla (vascular core) internally	"Ovarian cortex"
+4	Follicle (stage-dependent, §1.4 table)	20 µm (primordial) to ~20 mm (preovulatory)	Progressively: flattened cell layer → cuboidal layers → fluid-filled antrum with eccentric oocyte	Surrounding stroma, theca layers (secondary stage onward)	"Follicle" (qualify by stage)
+5	Oocyte / cumulus-oocyte complex	~100–120 µm (oocyte itself, among the largest human cells)	Round cell surrounded by zona pellucida and, in later stages, a radiating crown of cumulus cells (corona radiata)	Cumulus cells, follicular fluid	"Oocyte"
+6	Nucleus / germinal vesicle	~20–25 µm	Large, prominent nucleus (hence "germinal vesicle") during arrest; disperses at GVBD	Cytoplasm, cortical granules	"Nucleus (germinal vesicle)"
+7	Chromosome (bivalent, then homolog, then single-chromatid, by stage)	~1–10 µm	As detailed in Phase 2	Spindle	"Chromosome"
+Post-ovulation continuation: oocyte → swept into fallopian tube fimbriae → ampulla (fertilization site) → (if fertilized) zygote transported toward the uterus over several days → implantation. This continuation is noted for completeness but sits outside the scope of a meiosis-focused simulation.
+
+3. Human Male Context — Spermatogenesis
+3.1 Anatomical and cellular setting
+Occurs within the seminiferous tubules of the testis, which make up the great majority of testicular volume.
+The tubule wall is organized into a basal compartment (containing spermatogonia and the earliest, pre-leptotene primary spermatocytes) and an adluminal compartment (containing more advanced primary spermatocytes — zygotene, pachytene, diplotene — secondary spermatocytes, and spermatids), separated by tight junctions between adjacent Sertoli cells that together constitute the blood–testis barrier.[17],[18] This barrier creates an immunologically privileged compartment, physically shielding the haploid/recombining germ cells (which display novel surface antigens the immune system has never been tolerized to) from immune surveillance.
+Sertoli cells are the structural and nutritive support cells of the tubule, physically cradling developing germ cells as they move from the basal compartment toward the tubule lumen, and are themselves regulated by FSH and testosterone.
+Leydig cells, located in the interstitial tissue between tubules (not inside them), produce testosterone under LH stimulation.
+3.2 Cell-lineage sequence
+Spermatogonia (types A and B in the classical human nomenclature) reside in the basal compartment and, from puberty onward, divide continuously by mitosis — type A cells self-renew the stem-cell pool, while type B cells commit to differentiation.
+A committed spermatogonium's mitotic daughters differentiate into primary spermatocytes, which undergo the final round of premeiotic DNA replication (becoming preleptotene spermatocytes) and then cross the blood–testis barrier into the adluminal compartment to begin meiotic prophase I.
+Primary spermatocytes complete meiosis I, producing secondary spermatocytes (haploid, still 2 chromatids per chromosome) — a short-lived cell type, rapidly proceeding to meiosis II.
+Secondary spermatocytes complete meiosis II, producing haploid, single-chromatid spermatids.
+Spermatids undergo spermiogenesis — a dramatic morphological transformation with no counterpart in oogenesis or mitosis: acrosome formation (a cap-like vesicle derived from the Golgi apparatus, containing enzymes needed to penetrate the egg's coverings), flagellum (tail) assembly, extensive nuclear condensation and chromatin repackaging (much of the histone-based packaging is replaced with protamines), and shedding of most residual cytoplasm.
+Mature spermatids are released into the tubule lumen at spermiation, then continue maturing (gaining full motility) as they pass through the epididymis.
+3.3 Timing
+A complete human spermatogenic cycle — spermatogonium to released sperm — takes approximately 64 days, with new cycles initiating roughly every 16 days at any given point along a tubule (so that a cross-section of one tubule at any moment shows several different cell generations simultaneously, at different stages, rather than one synchronized wave).[17] An additional 10–14 days in the epididymis are typically required for full motility and fertilizing competence. This is a continuous, lifelong production process from puberty onward — a fundamental contrast with oogenesis, where the entire lifetime oocyte supply is fixed prenatally and no new germ-cell-lineage cells are ever produced after birth.
+
+3.4 Explicit male/female comparison — do not assume symmetry
+Feature	Female (oogenesis)	Male (spermatogenesis)
+Germ-cell mitotic proliferation window	Fetal life only (~9–20 weeks gestation); finite, fixed lifetime supply	Continuous, lifelong from puberty onward
+Meiotic entry timing	All oocytes enter meiosis prenatally	Spermatocytes enter meiosis continuously, starting at puberty
+Prophase I arrest	Multi-decade diplotene/dictyate arrest is the defining feature	No comparable long-term arrest; prophase I completes in roughly 2–3 weeks
+Metaphase II arrest	Present — arrested until fertilization	Not applicable — meiosis proceeds to completion without an equivalent pause
+Cytokinesis symmetry	Extremely asymmetric at both divisions (polar bodies)	Symmetric at both divisions
+Number of functional gametes per originating diploid cell	1 (the other 3 genomes are discarded into non-functional polar bodies)	4 (all four products mature into functional spermatozoa)
+Post-meiotic differentiation	Relatively modest (oocyte was already largely "complete" structurally before meiosis resumed)	Dramatic — spermiogenesis substantially rebuilds the entire cell (acrosome, flagellum, nuclear repackaging)
+Immune-privilege mechanism	Not a comparable structural feature	Blood–testis barrier specifically evolved to shield meiotic/haploid cells
+Confidence tag for §3 overall: the cell-lineage sequence, blood-testis-barrier compartmentalization, and human-specific timing figures are CONFIRMED and substantially drawn from direct human histological/clinical data, making spermatogenesis one of the better-established, most directly human-sourced sections of this entire specification.[17],[18]
+
+4. 3D Object Inventory — Oogenesis/Spermatogenesis-Specific Additions
+(Extends Phase 1 §8 and Phase 2 §12; general cell-biology objects already defined there are not repeated.)
+
+Object	Definition	Scale	Parent	Appears	Disappears	Notes
+Primordial germ cell (PGC)	Founder cell of the germline	~10–20 µm	Migrating through embryo	Early embryogenesis	Differentiates into oogonium/gonocyte	Human-specific timing available
+Oogonium	Mitotically proliferating female germ cell	~15–20 µm	Fetal ovary (germ cell nest)	~9 weeks gestation	Differentiates into primary oocyte upon meiotic entry	Connected to siblings via incomplete cytokinesis (render as nest, not isolated cells)
+Primordial follicle	Oocyte + single flattened somatic cell layer	~20–30 µm	Ovarian cortex	Late fetal/perinatal	Recruited into growth, or lost to atresia	The "storage" unit; can persist for decades
+Zona pellucida	Glycoprotein coat surrounding the oocyte	~10–15 µm thick	Oocyte surface	Forms during oocyte growth	Persists through fertilization (shed after)	Sperm must penetrate this layer
+Cumulus cells / corona radiata	Somatic cells surrounding the oocyte, connected via gap junctions	Cell layer, µm-scale	Follicle	Antral stage onward	Dispersed around ovulation/fertilization	The gap-junction relay for the cGMP arrest signal (§1.5)
+Germinal vesicle (GV)	The arrested oocyte's large nucleus	~20–25 µm	Oocyte	Prophase I arrest	Breaks down at GVBD (meiotic resumption)	Oocyte-specific term for the nuclear envelope-bound nucleus
+Polar body (first, second)	Small, largely cytoplasm-free daughter cell from asymmetric division	~5–10 µm	Perivitelline space (outside oocyte, inside zona)	Telophase I (first), Telophase II (second)	May degenerate	Visually critical for showing extreme cytokinetic asymmetry
+Cortical granule	Secretory vesicle beneath oocyte plasma membrane	~0.2–0.5 µm	Oocyte cortex	Present from oocyte growth	Released (exocytosed) at fertilization	Involved in block-to-polyspermy, not detailed further here
+Sertoli cell	Somatic support cell of the seminiferous tubule	~10 µm+ (elongated)	Seminiferous tubule wall	Present throughout tubule	—	Forms blood–testis barrier via tight junctions with neighbors
+Leydig cell	Testosterone-producing interstitial cell	~15–20 µm	Interstitial tissue (between tubules)	Present from puberty	—	Not inside the tubule; a common student misconception to correct
+Acrosome	Enzyme-containing cap vesicle on the sperm head	~1 µm	Spermatid/spermatozoon nucleus	Forms during spermiogenesis	Undergoes acrosome reaction at fertilization	Golgi-derived
+Flagellum	Sperm tail providing motility	~50 µm length	Spermatid/spermatozoon	Forms during spermiogenesis	—	Microtubule-axoneme-based
+5. Event Inventory — Oogenesis/Spermatogenesis-Specific Events
+ID	Event	Prerequisite	Trigger	Duration/timing (human)	Fixed or variable?	Failure condition
+E-O01	PGC migration to genital ridge	PGC specification	Chemotactic/directional cues	~4th–5th week gestation	Fixed window, variable per cell	Ectopic PGCs; reduced/aberrant colonization
+E-O02	Oogonial mitotic proliferation	Gonadal colonization	Intrinsic proliferative program	~9–20 weeks gestation	Variable	Reduced ovarian reserve
+E-O03	Meiotic entry (oogonium→primary oocyte)	Sufficient oogonial proliferation	Retinoic-acid-associated signaling (well documented in mouse; human detail more limited)	Overlapping with E-O02, asynchronous across cells	Variable	—
+E-O04	Diplotene/dictyate arrest onset	Prophase I substages complete	Intrinsically low oocyte MPF activity	Around birth	Fixed mechanism, variable exact timing per oocyte	—
+E-O05	Primordial follicle formation	Germ-cell nest breakdown	Somatic cell enclosure of individual oocytes	Perinatal	Variable	Multi-oocyte follicles (rare)
+E-O06	Follicle recruitment from dormancy	Primordial follicle present	Balance of inhibitory/stimulatory intraovarian factors	Any time postnatally	Highly variable	Premature ovarian insufficiency (excess activation/loss)
+E-O07	Antrum formation	Secondary follicle stage	Granulosa fluid secretion, gonadotropin responsiveness	Variable; see §1.4 timing discussion	Variable, and disputed in the literature	Follicular atresia
+E-O08	LH-surge-triggered meiotic resumption	Preovulatory follicle, CNP/cGMP arrest pathway intact	LH receptor activation on mural granulosa/theca	Within hours of LH surge	Fixed mechanism	Failure to resume → anovulation
+E-O09	Germinal vesicle breakdown (GVBD)	MPF activation	CDK1/cyclin B activity threshold reached	Hours after LH surge	Variable	—
+E-O10	First polar body extrusion	Anaphase/Telophase I	Highly asymmetric actomyosin-driven cytokinesis	Following MI completion	Variable	Failure → digynic (extra maternal set) zygote if fertilized
+E-O11	Metaphase II arrest establishment	Meiosis I complete	Emi2/CSF-mediated APC/C inhibition	Immediately post-MI	Fixed mechanism	Spontaneous (parthenogenetic) activation without fertilization
+E-O12	Ovulation (follicle rupture)	LH surge, structural remodeling of follicle wall	Proteolytic/structural follicle-wall breakdown	~36–40 hours post LH-surge onset (well-established clinical figure)	Relatively fixed	Luteinized unruptured follicle syndrome
+E-O13	Sperm-triggered calcium oscillations	Sperm-oocyte membrane fusion	PLCζ delivery	Begins 20–35 min post-fusion	Variable	Failed activation (e.g., human PLCZ1 mutation)
+E-O14	Second polar body extrusion / Anaphase II completion	Calcium oscillations, Emi2 degradation	APC/C-Cdc20 reactivation	Within hours of fusion	Variable	3-pronucleus zygote if calcium influx specifically fails
+E-O15	Pronuclear formation	Anaphase II complete (maternal); sperm decondensation (paternal)	Falling MPF/MAPK activity	~4–6 hours post calcium-oscillation onset	Variable	Abnormal pronuclear number/morphology
+E-S01	Spermatogonial mitotic division	Puberty onset	Testosterone/FSH signaling	Continuous, lifelong	Fixed cycle length (~64 days), continuous	Reduced sperm production
+E-S02	Crossing basal→adluminal compartment	Preleptotene spermatocyte formed	Transient, regulated opening of Sertoli-Sertoli junctions	Within spermatogenic cycle	Fixed sequence	Blood-testis-barrier breach (pathological)
+E-S03	Spermiogenesis (acrosome/flagellum formation, nuclear condensation)	Meiosis II complete (spermatid)	Golgi-derived vesicle trafficking; protamine exchange	Latter portion of the ~64-day cycle	Variable	Abnormal sperm morphology
+E-S04	Spermiation	Spermiogenesis complete	Release of Sertoli-cell hold on mature spermatid	End of cycle	Variable	—
+6. Scientific Uncertainty Notes — Phase 3 Scope
+Topic	Status	Note
+Total human folliculogenesis duration (primordial→preovulatory)	Disputed in current literature	Historical estimate >300 days vs. more recent tissue-transplantation-based estimate of ~90–130 days; present both, do not silently pick one.[12]
+Molecular timing detail of the CNP/NPR2/cGMP/PDE3A arrest-release cascade	STRONGLY SUPPORTED overall; fine kinetic detail mammalian-model-derived	Human confirmation exists for the upstream estrogen-receptor/NPPC/NPR2 regulatory link specifically; most detailed step-by-step kinetics are from mouse/bovine/porcine follicle studies.[1],[2],[3]
+Emi2/CSF mechanism in human oocytes specifically	STRONGLY SUPPORTED in mouse/Xenopus; presumed conserved in humans	Direct human biochemical confirmation of the Emi2/APC/C arrest mechanism itself is more limited than in mouse/frog systems.[4],[5]
+Actin-driven meiosis I spindle migration to the oocyte cortex	Characterized chiefly in mouse	Presented as a mouse finding with presumed human relevance given the shared extreme cytokinetic asymmetry observed directly in human oocytes.[11]
+Human-specific detail on PLCζ and fertilization calcium signaling	Unusually strong direct human evidence	Flagged explicitly as one of the better-confirmed human-specific mechanisms in this whole document — both the sperm factor's identity and a human infertility-causing mutation are directly documented in human patients.[8],[9]
+Exact retinoic-acid-dependent trigger for human meiotic entry timing (oogonium→primary oocyte)	Substantially mouse-derived	Human-specific confirmation of the exact signaling trigger for this transition is more limited than the migration/proliferation timeline itself.
+7. Bibliography — Phase 3 Sources
+[1]: The art of oocyte meiotic arrest regulation. (review) PubMed. https://pubmed.ncbi.nlm.nih.gov/30611263/ [2]: Intercellular cyclic nucleotide dynamics mediate oocyte meiosis in mammalian preovulatory follicles. PubMed, 2025. https://pubmed.ncbi.nlm.nih.gov/42236056/ [3]: Estrogen receptors in granulosa cells govern meiotic resumption. Cell Death & Disease. https://www.nature.com/articles/cddis201782 [4]: Mammalian Emi2 mediates cytostatic arrest and transduces the signal for meiotic exit via Cdc20. EMBO Journal. https://link.springer.com/article/10.1038/sj.emboj.7600953 [5]: How eggs arrest at metaphase II: MPF stabilisation plus APC/C inhibition equals Cytostatic Factor. Cell Division (review). https://celldiv.biomedcentral.com/articles/10.1186/1747-1028-2-4 [6]: Prolonged metaphase II arrest weakens Aurora B/C-dependent error correction in mouse oocytes. bioRxiv, 2023. https://www.biorxiv.org/content/10.1101/2023.10.11.561823.full.pdf [7]: Calcium signaling in oocyte quality and functionality and its application. Frontiers in Endocrinology, 2024. https://www.ncbi.nlm.nih.gov/pmc/articles/PMC11361953/ [8]: Phospholipase Cζ (PLCζ) versus PAWP: Which molecule will survive as a sperm factor? (review, references human PLCζ potency finding). https://www.ncbi.nlm.nih.gov/pmc/articles/PMC7140179/ [9]: Successful Production of Offspring Derived from Phospholipase C Zeta-Deficient Sperm by Additional Artificial Activation. (references human PLCZ1 infertility mutation). https://www.ncbi.nlm.nih.gov/pmc/articles/PMC10143324/ [10]: Calcium influx-mediated signaling is required for complete mouse egg activation. PNAS. https://www.pnas.org/doi/10.1073/pnas.1112333109 [11]: Polarized Cdc42 activation promotes polar body protrusion and asymmetric division in mouse oocytes. https://www.ncbi.nlm.nih.gov/pmc/articles/PMC3690527/ [12]: Human ovarian follicular development: From activation of resting follicles to preovulatory maturation. (review). https://www.researchgate.net/publication/42974826 [13]: Control of growth and development of preantral follicle: insights from in vitro culture. (review). https://pmc.ncbi.nlm.nih.gov/articles/PMC9536076/ [14]: Making a good egg: human oocyte health, aging, and in vitro development. Physiological Reviews, 2023. https://journals.physiology.org/doi/full/10.1152/physrev.00032.2022 [15]: Origin, Migration, and Proliferation of Human Primordial Germ Cells. (review). https://www.researchgate.net/publication/288636748 [16]: Migration of human and mouse primordial germ cells and colonization of the developing ovary. (review). https://www.researchgate.net/publication/7063257 [17]: Spermatogenesis. Indiana University Human Physiology (Pressbooks), human-specific timing figures. https://iu.pressbooks.pub/humanphys/chapter/spermatogenesis/ [18]: Spermatogenesis / blood-testis barrier compartmentalization. (topic overview). https://www.sciencedirect.com/topics/biochemistry-genetics-and-molecular-biology/spermatogenesis
+
+(Phases 1–2 bibliographies — NCBI Bookshelf, OpenStax, SAC/cohesin/condensin/SC/recombination reviews — remain applicable and are consolidated together with this list in Phase 4.)
+
+8. Roadmap — Phase 4 (Final)
+Phase 4 will cover: the master mitosis-vs-meiosis comparison table (drawing on all biology now established across Phases 1–3); the full chromosome-state table spanning both processes side by side; the zoom-level architecture (Level 0–11, now fully specifiable given the anatomical path in §2 above); the context-aware labeling system; the complete interaction taxonomy (consolidating and evaluating every interaction type proposed across Phases 1–3); the failure/error-state catalog (nondisjunction patterns by stage, checkpoint failures, age-related human aneuploidy risk — kept at an educational rather than diagnostic level per the master brief); the real-vs-simulation-vs-educational time framework; and a single consolidated bibliography and open-questions list spanning all four phases.
+
+Say the word for Phase 4, or flag anything in Phases 1–3 you'd like expanded, corrected, or re-sourced first.
+
+Biological Simulation Specification — Phase 4: Comparison, Architecture & Design Layers (Final)
+Document status: Phase 4 of 4 — closes out the specification. Phases 1–3 established the biology (cell cycle/mitosis; meiosis core/Prophase I/crossing-over; human oogenesis/spermatogenesis/anatomy). This phase translates that biology into the cross-cutting structures a development team needs: the master mitosis-vs-meiosis comparison, the zoom-level architecture, the context-aware labeling system, the interaction taxonomy, the failure/error-state catalog, the real/simulation/educational time framework, and one consolidated bibliography and open-questions list spanning all four phases. As throughout, no engine, framework, or rendering technology is discussed anywhere below.
+
+1. Master Mitosis vs. Meiosis Comparison
+Dimension	Mitosis	Meiosis
+Purpose	Genetically identical proliferation — growth, tissue repair, development	Genetically diverse haploid gamete production for sexual reproduction
+Cell types	Somatic cells, essentially body-wide	Germ cells only, restricted to the gonads
+Number of divisions	One	Two (Meiosis I, Meiosis II), from a single round of replication
+DNA replication	Once, immediately before the single division	Once, before Meiosis I only — no replication between MI and MII (Phase 2 §3)
+Homolog pairing / synapsis	Never occurs — homologs are never physically associated	Defining feature of Prophase I; full-length synaptonemal complex at pachytene (Phase 2 §4–5)
+Crossing-over	Does not occur between homologs (would be abnormal if detected)	Essential, obligate at least once per bivalent; the molecular and cytological basis of chiasmata (Phase 2 §6)
+What separates at the first/only anaphase	Sister chromatids	Homologous chromosomes (Anaphase I) — sisters stay joined
+What separates at the second anaphase (meiosis only)	N/A	Sister chromatids (Anaphase II) — mechanically mitosis-like (Phase 2 §9)
+Sister-kinetochore orientation	Always bi-oriented (opposite poles)	Mono-oriented at Meiosis I (same pole); reverts to bi-oriented at Meiosis II (Phase 2 §7)
+Cohesin release	Single-step, full release at the one anaphase	Two-step: arm cohesin at Anaphase I, protected centromeric cohesin released only at Anaphase II (Phase 2 §8)
+Ploidy change	None (2n → 2n)	Halved (2n → n)
+Daughter-cell number	2	4 (female: 1 functional + up to 3 polar bodies; male: 4 functional — Phase 3 §3.4)
+Genetic relationship among daughters	Identical to each other and to the parent cell (barring mutation)	Genetically unique — recombination + independent assortment (Phase 2 §10)
+Cytokinesis symmetry	Typically symmetric	Female: extremely asymmetric at both divisions; male: symmetric (Phase 3 §1.6, §3.4)
+Spindle behavior	One bipolar spindle, center-assembled	Two sequential, independently assembled spindles; the female Meiosis I spindle uniquely migrates to and anchors at the cell cortex rather than centering (Phase 3 §1.6)
+Checkpoints active	G1/S, intra-S, G2/M, SAC (Phase 1 §5)	SAC operates at both divisions but monitors bivalent (MI) vs. single-chromosome (MII) geometry; additional meiosis-specific surveillance of synapsis/recombination exists but is not characterized here at the same molecular depth
+Biological context	Occurs continuously in most proliferative tissues throughout life; central to cancer biology when dysregulated	Confined to gametogenesis; female version initiates prenatally with a multi-decade pause, male version is continuous from puberty (Phase 3)
+Human-specific asymmetry	Not applicable — mechanism is materially the same across proliferating tissues	The single largest human-specific fact in this whole document: female meiosis can take decades to complete one cell's journey; male meiosis completes in ~64 days, continuously, for life (Phase 3 §1, §3.3)
+The one-sentence version, if a simulation needs it: mitosis keeps a cell's genome intact and copies it faithfully into two cells; meiosis I intentionally scrambles and halves it, and meiosis II then finishes the halving mechanically the same way mitosis always divides a cell.
+
+2. Chromosome-State Reference — Consolidated
+Full stage-by-stage tables already exist in Phase 1 §7 (mitosis) and Phase 2 §11 (meiosis). This table gives the compressed cross-reference a UI would need for a "compare stages" feature:
+
+Process	Start	End	Ploidy change	Chromosome count change	Chromatid count change	DNA content change	Cell count change
+Mitosis (full cycle)	G1	Two G1 daughters	2n → 2n	46 → 46 (each daughter)	46 → 46 (each daughter)	2C → 2C (each daughter)	1 → 2
+Meiosis I	Primary oocyte/spermatocyte (post-S)	Secondary oocyte/spermatocyte + polar body (if female)	2n → n	46 → 23 (each daughter)	92 → 46 (each daughter)	4C → 2C (each daughter)	1 → 2
+Meiosis II	Secondary oocyte/spermatocyte	Mature gamete + polar body (if female)	n → n	23 → 23	46 → 23	2C → 1C	1 → 2 (→ 4 total across both meiotic divisions)
+The single fact worth surfacing as a standing UI element throughout both simulations, restated one final time because it is the most-tested-and-missed concept across this entire specification: ploidy and DNA content are two independent numbers. A simulation that only shows one of them will, predictably, produce learners who can recite "haploid" and "diploid" without being able to say how much DNA is actually in the cell at that moment.
+
+3. Zoom-Level Architecture
+Two entry contexts exist — a generic proliferating-tissue path (mitosis) and a reproductive path (meiosis) — which diverge at Level 1 and converge again once the simulation reaches the level of a single dividing cell.
+
+Level	Mitosis-path content	Meiosis-path content	What becomes visible	What becomes hidden	Labels shown	Selectable	Info panel	Animations available
+0	Human body	Human body	Whole-body silhouette	Everything below	"Human body"	No	None	None
+1	Branch: choice of proliferative tissue (e.g., skin, gut lining, bone marrow)	Reproductive system	Organ system outline	Body silhouette detail	System/tissue name	Organ/system	System overview	None
+2	Tissue cross-section	Gonad (ovary or testis — user selects)	Tissue architecture, cell layers	Whole-organ view	Tissue/organ name	Yes	Tissue function	None
+3	Individual dividing cell within tissue context	Follicle (ovary) / seminiferous tubule cross-section (testis)	Cell boundary, neighboring cells fading	Tissue-wide view	Cell type name	Cell	Cell role in tissue	None
+4	(same as Level 5 mitosis path — tissue context collapses directly to the cell)	Germ cell (oocyte / spermatogonium–spermatocyte) within its follicle/tubule niche	Germ cell + immediate supporting cells (granulosa/Sertoli)	Wider follicle/tubule structure	Germ-cell stage name	Germ cell, supporting cells	Germ-cell developmental stage	None
+5	Cell (full)	Cell (full)	Membrane, cytoplasm, organelles, nucleus	Tissue/organ context	"Cell" + division stage	Nucleus, centrosomes, spindle (if present)	Current division stage	Play/pause current stage
+6	Nucleus interior	Nucleus interior	Nuclear envelope, nucleolus, chromatin/chromosomes	Cytoplasmic organelles	"Nucleus"	Individual chromosomes	Nuclear state (intact/dispersed)	Condensation/decondensation
+7	Chromosome	Chromosome / bivalent	Chromosome shape, sister chromatids (and homolog pairing, if meiotic)	Other chromosomes (isolate mode)	"Chromosome N" or "Bivalent"	Sister chromatids, centromere	Chromosome/chromatid/DNA-content counters (§2)	Condensation, (meiosis) synapsis/desynapsis
+8	Chromatid	Chromatid	Chromatid arms, centromere region	Sister chromatid (isolate mode)	"Sister chromatid"	Centromere, kinetochore	Chromatid identity (which pole-bound)	Poleward movement
+9	Centromere / kinetochore	Centromere / kinetochore (+ mono-orientation state if MI)	Kinetochore protein mass, attached microtubule(s)	Rest of chromosome (molecular-detail toggle)	"Kinetochore"	Individual attachment	SAC status (attached/tensioned or not)	Attachment/detachment, error correction
+10	Chromatin / DNA	Chromatin / DNA (+ SC, if meiotic prophase I)	Nucleosome beads-on-a-string, loop organization	Whole-chromosome silhouette	"Chromatin" / "DNA"	Individual loop (schematic)	Condensation mechanism (condensin)	Loop extrusion (schematic)
+11	Molecular machinery	Molecular machinery (cohesin, SC, recombination machinery)	Schematic protein complexes (not literal structural renders — Phase 2 §6)	Cell-scale geometry	Protein complex name	Individual complex (schematic)	Mechanism summary + confidence tag	Mechanism-specific schematic animation
+Design note carried over from the master brief's own caution: Levels 10–11 are explicitly a "may not need to expose every layer to the learner" zone (per the master brief's Part A framing) — the research above identifies these layers so a later design decision can choose which to expose by default versus behind an "advanced/molecular detail" toggle, not so that every learner is forced through all eleven levels every time.
+
+4. Context-Aware Labeling System
+Schema (every selectable object populates all fields; fields degrade gracefully to "Not applicable" rather than being omitted, so the panel layout never jumps around):
+
+CURRENTLY VIEWING
+NAME
+LOCATION
+BIOLOGICAL LEVEL
+CURRENT STAGE
+CURRENT EVENT
+FUNCTION
+WHY IT MATTERS
+[PLOIDY / DNA CONTENT — persistent, whole-cell readout, not per-object, per §2 above]
+[CONFIDENCE — CONFIRMED / STRONGLY SUPPORTED / ACTIVE RESEARCH AREA / SIMPLIFIED MODEL / UNKNOWN, surfaced only if the person requests "how do we know this," per the master brief's Part AB]
+Worked examples spanning both processes:
+
+CURRENTLY VIEWING: Chromosome 7 (mitotic) LOCATION: Cell nucleus/spindle LEVEL: Chromosomal STAGE: Metaphase EVENT: Chromosome alignment at the metaphase plate FUNCTION: Carries one complete copy of chromosome 7's genetic information, currently duplicated (2 sister chromatids) WHY IT MATTERS: Must be correctly bioriented before the cell is permitted to proceed to anaphase — this is what the spindle assembly checkpoint is monitoring right now
+
+CURRENTLY VIEWING: Bivalent (homolog pair, chromosome 7) LOCATION: Oocyte nucleus, at the metaphase I plate LEVEL: Chromosomal STAGE: Metaphase I EVENT: Homolog-pair alignment FUNCTION: Physically links the maternal and paternal copies of chromosome 7 via a chiasma, so they can be pulled to opposite poles as a single mechanical unit WHY IT MATTERS: If this bivalent has no chiasma, it has no way to align correctly and is a direct precursor to nondisjunction (§6 below)
+
+CURRENTLY VIEWING: Synaptonemal complex LOCATION: Between paired homologs, oocyte nucleus LEVEL: Molecular/chromosomal interface STAGE: Pachytene EVENT: Full-length synapsis FUNCTION: Stabilizes homolog pairing while recombination is completed WHY IT MATTERS: Its assembly and disassembly timing is one of the clearest visible signals of how far recombination has progressed CONFIDENCE: CONFIRMED (structure); underlying long-range pairing-search mechanism ACTIVE RESEARCH AREA (Phase 2 §5)
+
+CURRENTLY VIEWING: First polar body LOCATION: Perivitelline space, immediately outside the oocyte LEVEL: Cellular STAGE: Telophase I (just completed) EVENT: Extremely asymmetric cytokinesis FUNCTION: Receives one full haploid chromosome set with almost no cytoplasm — a "discard packet," not a viable second gamete WHY IT MATTERS: Its small size versus the secondary oocyte is the single clearest visual proof that oocyte meiosis is not simply "mitosis but haploid" (Phase 3 §1.6)
+
+5. Interaction Taxonomy — What Actually Helps
+Every interaction proposed across Phases 1–3 is consolidated here with an explicit value judgment, since the master brief specifically asked which interactions improve understanding rather than adding complexity.
+
+Interaction	High-value where	Low-value / avoid where	Why
+Zoom / pan	Any transition between architecture levels (§3)	Within a single, already-framed stage view	Core navigation, not optional
+Rotate	Metaphase plates (mitotic vs. meiotic comparison, §Phase2 §7); any paired/asymmetric structure (bivalent, kinetochore)	Simple radially-symmetric single objects with no orientation-dependent meaning	Rotation only teaches something when orientation itself carries information
+Select / isolate	Any object with its own labeling-panel content (§4)	Background/context objects never meant to be inspected (e.g., generic cytoplasm)	Selection should always lead somewhere; a dead-end selection erodes trust in the interface
+Hide / show layer	Nested structures that visually occlude each other (nuclear envelope vs. chromatin; cytoplasm vs. spindle)	Objects that are already fully visible and non-occluding	Solves a real rendering problem, not decoration
+Slow motion	Prometaphase search-and-capture (Phase 1 §4.2); Anaphase I's decisive homolog/sister frame (Phase 2 §8); fertilization calcium oscillations (Phase 3 §1.9)	Static/steady-state stages like metaphase (nothing new appears by slowing it down)	Highest value exactly at the fastest, most information-dense, or most-misread transitions
+Step forward/backward	Any checkpoint-gated transition (SAC clearance, cohesin cleavage)	Continuous, gradually-varying processes (chromatin decondensation) where a "step" is arbitrary	Best suited to genuinely discrete, switch-like biological events — and most of this document's key events are switch-like (APC/C activation, NEBD, GVBD)
+Replay	End of any multi-part sequence (a full mitotic cycle; a full meiosis I)	Mid-sequence, where it breaks flow	Consolidation tool, not a moment-to-moment interaction
+Compare (side-by-side)	Mitotic vs. meiotic metaphase (kinetochore orientation, §1); Anaphase I vs. mitotic anaphase (cohesin release pattern)	Comparing two things that are actually identical (e.g., meiosis II anaphase vs. mitotic anaphase — the point there is sameness, better shown by a single view labeled "just like mitosis" than a redundant side-by-side)	Comparison view earns its place specifically at points of maximal, easily-missed difference
+Change transparency	Structures nested inside other structures (chromosome inside spindle inside cell; oocyte inside follicle inside ovary)	Flat, non-nested scenes	Directly solves an occlusion problem; low value elsewhere
+Switch anatomical layer (zoom-architecture navigation)	Any Phase-3-anatomy context question ("where in the body is this happening")	Once already at the cellular/chromosomal level and the question is purely mechanistic	Matches the master brief's own "where is this occurring" framing
+Switch molecular-detail layer	Optional deep-dive for motivated learners (cohesin, SAC molecular players, SC substructure)	Default view for a first-time learner	Should default OFF; the master brief itself notes "not every simulation needs to expose every layer"
+Show/hide labels	Any first encounter with a new object	Once a learner has already demonstrated familiarity (repeated viewing)	Labels are a scaffold, and scaffolds that never fade become clutter
+6. Failure & Error-State Catalog
+Kept deliberately at an educational, mechanism-level treatment — per the master brief, this is not a diagnostic tool, and specific numeric risk figures below are presented as commonly-cited ranges rather than clinical guidance.
+
+Failure	Normal mechanism	What goes wrong	Visible consequence	Cellular consequence	Organismal consequence (educational level only)	Suitable for simulation?
+Mitotic nondisjunction	Sister chromatids separate cleanly to opposite poles at anaphase (Phase 1 §4.4)	A sister chromatid fails to separate or lags	One daughter cell gets an extra chromosome, the other one fewer	Aneuploid somatic cell lineage	Contributes to genomic instability in cancer; usually eliminated or tolerated locally rather than affecting the whole organism	Yes — good contrast case against meiotic nondisjunction
+Meiosis I nondisjunction	Bivalent biorients (homologs to opposite poles) via chiasma + mono-orientation (Phase 2 §7)	No chiasma formed, or mono-orientation fails; both homologs go to the same pole	Secondary oocyte/spermatocyte with an extra or missing whole chromosome	Every downstream gamete from that division carries the error	Aneuploid conceptus if fertilized — e.g., trisomy 21 (Down syndrome) is the best-known human example, stated here purely as a textbook fact of chromosome number, not as clinical content	Yes — this is the single highest-value failure mode to visualize given the master brief's emphasis on the homolog/sister distinction
+Meiosis II nondisjunction	Sister chromatids separate cleanly at Anaphase II, exactly as in mitosis (Phase 2 §9)	Centromeric cohesin already deprotected/weakened; sisters fail to separate	Gamete with an extra or missing single chromatid-derived chromosome	As above, downstream in the same lineage	As above	Yes — useful specifically to contrast with MI nondisjunction (different mechanism, same downstream outcome)
+Spindle attachment errors (merotelic/syntelic)	Error correction via Aurora B tension-sensing resolves incorrect attachments before anaphase (Phase 1 §4.2)	An incorrect attachment survives uncorrected	Lagging chromosome at anaphase; possible micronucleus formation at telophase	Chromosome may be lost entirely, or mis-packaged into a micronucleus with abnormal gene expression	Associated with chromosomal instability	Yes, at a schematic level — avoid implying a single "cause" of cancer
+Failed cytokinesis	Actomyosin ring completes furrow ingression and abscission (Phase 1 §6)	Furrow regresses or abscission fails	Cell remains connected/binucleate	Tetraploid or binucleate cell	Generally eliminated by cell-cycle checkpoints, or a route to genomic instability if not	Yes, as a simple "what if the ring doesn't finish" branch
+Abnormal/absent recombination	At least one crossover per bivalent (obligate crossover, Phase 2 §6)	Zero crossovers on a bivalent — an achiasmate univalent	No chiasma visible at diplotene onward; univalent instead of bivalent at metaphase I	Univalent cannot reliably biorient	Elevated nondisjunction risk from that specific chromosome pair	Yes — directly connects the crossing-over deep dive (Phase 2) to the failure catalog
+Checkpoint failure (SAC bypass)	APC/C-Cdc20 held inactive until every kinetochore is attached and tensioned (Phase 1 §5)	SAC signaling itself fails or is overridden	Anaphase proceeds with an unattached/misattached chromosome still present	Direct aneuploidy	As above	Yes — pairs naturally with the "why doesn't anaphase start yet" interactive prompt already proposed in Phase 1 §4.3
+Age-related cohesion loss (human oocyte-specific)	REC8 cohesin, loaded once in the fetal ovary, must physically persist without meaningful turnover for the entire length of the dictyate arrest — potentially decades (Phase 3 §1.2–1.3)	Cohesin (and its centromeric protector, Shugoshin-2/SGO2) measurably deteriorates with maternal age; human studies directly link reduced SGO2/cohesin levels at the pericentromere to increased aneuploidy	Loosened, gapped, or prematurely separated bivalents/sister chromatids visible microscopically in older human oocytes	Weakened physical linkage → higher nondisjunction probability at both meiotic divisions	The best-established, most human-data-supported explanation for the well-known clinical fact that oocyte aneuploidy risk rises with maternal age	Yes — this is the single most narratively satisfying failure mode in the whole specification, since it ties Phase 2's cohesin/Shugoshin mechanism directly to Phase 3's decades-long arrest fact; commonly-cited figures place baseline oocyte aneuploidy around a fifth of oocytes even at peak fertile age, rising substantially higher by the mid-to-late 30s, though exact percentages vary meaningfully across studies and should be presented as ranges, not precise numbers
+Confidence tag: the mechanistic pathway from decades-long cohesin persistence to age-related aneuploidy risk is STRONGLY SUPPORTED with direct human oocyte data (a genuine strength — this is one of the best human-confirmed mechanisms in the entire four-phase document); it is explicitly described in current reviews as one of several contributing mechanisms (alongside recombination failure, SAC dysregulation, and other factors) rather than the sole explanation, and should be presented that way rather than as a single, complete causal story.
+
+7. Real / Simulation / Educational Time
+Process	Real biological time (human)	Recommended simulation-time treatment	Educational-time consideration
+Full mitotic cell cycle	~24 hours typical (varies hugely by cell type)	Compress G1/S/G2 into a fast montage; slow down for M phase specifically	Learners need most time on M-phase substages, least on interphase mechanics
+Mitotic M phase alone	~30–60 minutes	Real-time-proportioned playback is feasible at normal or slightly accelerated speed	Prometaphase and anaphase deserve disproportionate learner time relative to their brevity, because they carry the most content
+Meiotic Prophase I (male)	~2–3 weeks	Do not attempt real-time; compress to a guided walkthrough of the five substages as discrete "chapters"	Chapter-based navigation matches how the substages are actually taught/tested
+Meiotic Prophase I arrest (female)	Up to ~50 years	Must not be depicted as elapsed simulation time under any circumstance; use an explicit, labeled time-skip transition (e.g., a visible "years pass..." interstitial with an adjustable age marker) rather than a countdown or fast-forward animation, which would misleadingly imply the oocyte is doing something during that time	This is the clearest case in the whole specification where naive "just speed up the animation" is actively misleading — the correct educational move is to name the jump, not disguise it
+Metaphase II arrest (female)	Hours (until fertilization)	Can be shown as a genuine "waiting" state — a static, held configuration — since something is actively maintained (CSF/Emi2) even though nothing visibly moves	Good candidate for an explicit "the cell is not doing nothing — it is actively holding this state" callout, contrasting with the prophase I arrest above
+Fertilization → pronuclear formation	~4–6 hours	Real-time-proportioned playback is feasible; calcium oscillations lend themselves to a genuinely rhythmic, real-paced animation	The oscillatory nature of the calcium signal is itself pedagogically important and should not be smoothed into a single event
+Spermatogenesis, one full cycle	~64 days, continuously overlapping	Represent as a single tubule cross-section showing multiple simultaneous stages at fixed positions, rather than tracking one cell through elapsed real time	Matches how spermatogenesis is actually taught (a "cycle of the seminiferous epithelium" cross-section) and avoids an unhelpfully long simulated wait
+Human folliculogenesis, primordial→preovulatory	~90–130 days to >300 days (disputed, Phase 3 §1.4)	Compress into a small number of discrete, named stage-transition events (§3 zoom levels) rather than continuous time	The specific duration is itself disputed in the literature (Phase 3), so the simulation should avoid implying false timeline precision
+8. Consolidated Open Research Questions (spanning all four phases)
+#	Question	Phase first raised	Status
+1	Precise polymer-level geometry of loop-extrusion-based chromosome condensation	1	ACTIVE RESEARCH AREA
+2	Exact stoichiometry/assembly order of the mitotic checkpoint complex (MCC)	1	ACTIVE RESEARCH AREA
+3	ESCRT abscission timing/checkpoint regulation	1	ACTIVE RESEARCH AREA
+4	Relative contribution of telomere-bouquet clustering vs. recombination-driven testing to homolog pairing	2	ACTIVE RESEARCH AREA
+5	Mechanistic basis of crossover interference	2	Explicitly UNKNOWN — described as an open problem in current literature
+6	Whether the mouse MEIKIN/mono-orientation mechanism operates identically in human meiosis	2	Presumed by conservation, not directly confirmed in human cells
+7	Exact human crossover counts/distribution and their relationship to interference	2	SIMPLIFIED MODEL if stated as fixed numbers; genuine sex differences documented
+8	Exact signaling trigger for human oogonium→primary oocyte meiotic entry timing	3	Substantially mouse-derived (retinoic-acid pathway); human confirmation more limited
+9	Total duration of human folliculogenesis (primordial→preovulatory)	3	Actively disputed: >300 days (historical) vs. ~90–130 days (recent transplantation-based estimates)
+10	Whether the Emi2/CSF metaphase-II-arrest mechanism operates identically in human oocytes as in mouse/Xenopus	3	Presumed by conservation, not directly confirmed biochemically in human oocytes
+11	Relative contribution of cohesin loss vs. SAC dysregulation vs. other factors to age-related human oocyte aneuploidy	4	Multiple contributing mechanisms proposed; current reviews treat this as multifactorial rather than fully resolved
+9. Master Bibliography (all four phases, consolidated)
+Cell cycle, mitosis, cytokinesis (Phase 1):
+
+Alberts B, et al. Molecular Biology of the Cell — "Mitosis." NCBI Bookshelf. https://www.ncbi.nlm.nih.gov/books/NBK26934/
+Alberts B, et al. Molecular Biology of the Cell — "Meiosis." NCBI Bookshelf. https://www.ncbi.nlm.nih.gov/books/NBK26840/
+Alberts B, et al. Molecular Biology of the Cell — "Cytokinesis." NCBI Bookshelf. https://www.ncbi.nlm.nih.gov/books/NBK26831/
+Alberts B, et al. Molecular Biology of the Cell, 4th ed. — chromatin/heterochromatin. https://www.ncbi.nlm.nih.gov/sites/books/NBK21054/
+OpenStax, Biology for AP Courses — "Control of the Cell Cycle." https://openstax.org/books/biology-ap-courses/pages/10-3-control-of-the-cell-cycle
+Musacchio A. The Molecular Biology of Spindle Assembly Checkpoint Signaling Dynamics. Curr Biol, 2015.
+Fischer ES, et al. Molecular mechanism of Mad1 kinetochore targeting by phosphorylated Bub1. EMBO Rep, 2021.
+Peters JM, Nishiyama T. Sister Chromatid Cohesion. Cold Spring Harb Perspect Biol, 2012.
+Peters JM, Tedeschi A, Schmitz J. The cohesin complex and its roles in chromosome biology. Genes Dev, 2008.
+Nishiyama T, et al. Sororin Mediates Sister Chromatid Cohesion by Antagonizing Wapl. Cell, 2010.
+Hirano T. Condensins: universal organizers of chromosomes with diverse functions. Genes Dev, 2012.
+Organization of replicated chromosomes by DNA loops and sister chromatid cohesion. Nat Rev Mol Cell Biol, 2025.
+Cell Cycle Checkpoints (G1/p53 detail). Lumen/OpenStax.
+Meiosis, synapsis, recombination, mono-orientation (Phase 2): 14. Cesar dos Santos F, Kim Y. Structure and function of the synaptonemal complex. J Cell Biol, 2025. 15. Synaptonemal Complex in Human Biology and Disease. (review), PMC10341275. 16. Synaptonemal complex: The structural basis for meiosis I. Curr Top Dev Biol (chapter), 2025. 17. Yadav VK, Claeys Bouuaert C. Mechanism and Control of Meiotic DNA Double-Strand Break Formation in S. cerevisiae. Front Cell Dev Biol, 2021. 18. Zheng Z, et al. Reconstitution of SPO11-dependent double-strand break formation. 2024/2025. 19. Lam I, Keeney S. Spo11 and the Formation of DNA Double-Strand Breaks in Meiosis. Cold Spring Harb Perspect Biol. 20. Wang X, Pepling ME. Regulation of Meiotic Prophase One in Mammalian Oocytes. Front Cell Dev Biol, 2021. 21. Transcriptional progression during meiotic prophase I in human fetal female germline. PMC8428764. 22. Berenguer I, et al. Shugoshin-2 is essential for the completion of meiosis but not for mitotic cell division in mice. Genes Dev, 2008. 23. Deprotection of centromeric cohesin at meiosis II requires APC/C activity but not kinetochore tension. PMC8013787. 24. Kim J, et al. Meikin is a conserved regulator of meiosis-I-specific kinetochore function. Nature, 2015. 25. Meiosis I kinase regulators: conserved orchestrators of reductional chromosome segregation. (review), PMC7116124. 26. On the origin of crossover interference: A chromosome oscillatory movement (COM) model. Mol Cytogenet, 2011. 27. Crossover interference/assurance review. Front Cell Dev Biol.
+
+Human oogenesis, fertilization, folliculogenesis, spermatogenesis (Phase 3): 28. The art of oocyte meiotic arrest regulation. (review). 29. Intercellular cyclic nucleotide dynamics mediate oocyte meiosis in mammalian preovulatory follicles. 2025. 30. Estrogen receptors in granulosa cells govern meiotic resumption. Cell Death Dis. 31. Mammalian Emi2 mediates cytostatic arrest and transduces the signal for meiotic exit via Cdc20. EMBO J. 32. How eggs arrest at metaphase II: MPF stabilisation plus APC/C inhibition equals CSF. Cell Div (review). 33. Prolonged metaphase II arrest weakens Aurora B/C-dependent error correction in mouse oocytes. 2023. 34. Calcium signaling in oocyte quality and functionality and its application. Front Endocrinol, 2024. 35. Phospholipase Cζ (PLCζ) versus PAWP: Which molecule will survive as a sperm factor? (review). 36. Successful Production of Offspring Derived from PLCζ-Deficient Sperm by Additional Artificial Activation. 37. Calcium influx-mediated signaling is required for complete mouse egg activation. PNAS. 38. Polarized Cdc42 activation promotes polar body protrusion and asymmetric division in mouse oocytes. 39. Human ovarian follicular development: From activation of resting follicles to preovulatory maturation. (review). 40. Control of growth and development of preantral follicle: insights from in vitro culture. (review). 41. Making a good egg: human oocyte health, aging, and in vitro development. Physiol Rev, 2023. 42. Origin, Migration, and Proliferation of Human Primordial Germ Cells. (review). 43. Migration of human and mouse primordial germ cells and colonization of the developing ovary. (review). 44. Spermatogenesis. Indiana University Human Physiology (Pressbooks). 45. Spermatogenesis / blood–testis barrier compartmentalization. (topic overview).
+
+Age-related aneuploidy (Phase 4): 46. Age-dependent loss of cohesion protection in human oocytes. 2023. 47. Age-Related Decrease of Meiotic Cohesins in Human Oocytes. PLOS ONE. 48. Mechanisms of oocyte aneuploidy associated with advanced maternal age. (review). 49. Age-Related Loss of Cohesion: Causes and Effects. (review), PMC5536066. 50. Chromosome Cohesion Established by Rec8-Cohesin in Fetal Oocytes Is Maintained without Detectable Turnover in Oocytes Arrested for Months in Mice. PMC4791431.
+
+(Full URLs for every entry are preserved in the individual Phase 1–3 documents; consolidated here by short citation for readability. Available on request if a single fully-linked master list is needed.)
+
+10. Specification Complete
+This closes the four-phase biological source-of-truth document requested: cell cycle and mitosis (Phase 1), meiosis core through crossing-over (Phase 2), human oogenesis/spermatogenesis/anatomy (Phase 3), and the comparison/architecture/design layers (Phase 4). Together they carry the chain the master brief asked for — biological fact → simulation object → simulation state → event → animation → user interaction → educational explanation — for every structure and process in scope, with confidence levels and source citations attached throughout.
+
+Technology, engine, and rendering-framework selection was deliberately kept out of all four phases and is the natural next step now that the biological specification is complete. Flag anything across the four documents you'd like expanded, re-sourced, or reconsidered — or say the word if you'd like a short technology-neutral summary/index document tying all four phase files together.

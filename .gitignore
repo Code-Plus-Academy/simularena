@@ -1,0 +1,38 @@
+# dependencies
+/node_modules
+/.pnp
+.pnp.js
+.yarn/cache
+
+# next.js build
+/.next/
+/out/
+
+# TypeScript build info
+*.tsbuildinfo
+next-env.d.ts
+
+# Test browser profiles and temporary artifacts
+temp-edge-profile
+temp-edge-profile-*
+temp*
+bio/temp-edge-profile-*
+bio/temp*
+
+# Logs
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Environment variables
+.env
+.env*.local
+
+# Editor and OS files
+.DS_Store
+Thumbs.db
+*.swp
+.vscode/
+.idea/
