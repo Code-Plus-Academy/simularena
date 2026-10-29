@@ -50,3 +50,30 @@ The catalog does retain a persistent **Launch 3D Lab** CTA for live entries. The
 ## Limitations
 
 This addendum records source-level evidence, not runtime verification. It does not implement fixes or create GitHub issues. Claims about actual FPS, visual overlap, scientific correctness beyond the specified invariants, or user-visible metric fluctuation require executable tests and expert review.
+
+
+## Render-time synchronization follow-up (source-confirmed)
+
+A component-level inspection confirms that several Biology visuals continue to evolve on the render clock rather than the simulation clock:
+
+- `SpermatozoonMesh.tsx` uses `useFrame(({ clock }) => ...)` and `clock.getElapsedTime() * 14` to animate flagellar segments. It does not consume snapshot biological time or pause state.
+- `OocyteSpecializationMesh.tsx` uses `clock.getElapsedTime()` to animate the calcium-wave scale and polar-body bob. Those effects remain frame-driven when the biological engine is paused or its time scale is zero.
+- The polar-body bob uses `pb1Ref.current.position.y += Math.sin(t * 1.5) * 0.005` on every frame. This accumulates position increments instead of deriving position from a fixed base, and its amplitude/frequency are frame-rate-dependent. The expected bounded bob is `baseY + sin(t) * amplitude`.
+
+Generator pause behavior was also confirmed directly: `RotorAssembly` invokes `engine.step(delta)` every R3F frame; `SimulationEngine.step` does not advance rotor angle/time while paused, but still calls `recordWaveformSample`. Repeated paused samples can replace the rolling history with duplicate frozen values. The manual phase inspector also records the selected fixed phase repeatedly into the rolling buffer; this is better treated as an interaction/telemetry semantics issue than as proof of incorrect instantaneous EMF.
+
+### Evidence
+
+- [SpermatozoonMesh.tsx](../../bio/MITOSIS-/components/SpermatozoonMesh.tsx)
+- [OocyteSpecializationMesh.tsx](../../bio/MITOSIS-/components/OocyteSpecializationMesh.tsx)
+- [RotorAssembly.tsx](../../src/components/3d/RotorAssembly.tsx)
+- [SimulationEngine.ts](../../src/simulation/SimulationEngine.ts)
+- [LiveWaveform.tsx](../../src/components/ui/LiveWaveform.tsx)
+- [SimulationContext.tsx](../../src/context/SimulationContext.tsx)
+
+### Additional acceptance tests
+
+7. Pause Oogenesis/Spermatogenesis and assert simulation-dependent mesh transforms remain stable; permit only explicitly defined presentation-only motion.
+8. Run at different frame rates and verify polar-body motion remains bounded and frame-rate independent.
+9. Pause Generator with a populated rolling waveform; assert the buffer does not append duplicate frozen samples.
+10. Inspect a fixed Generator phase and verify rolling waveform semantics are explicit (snapshot/phase inspector versus continuously sampled history).
