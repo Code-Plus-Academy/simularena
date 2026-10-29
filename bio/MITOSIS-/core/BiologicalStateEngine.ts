@@ -226,6 +226,12 @@ export class BiologicalStateEngine {
     this.initializeGenomeForPhase(phase || defaultPhase);
   }
 
+  public resetTimeline(): void {
+    this.tickCount = 0;
+    this.biologicalTimeSeconds = 0;
+    this.keyframeSnapshots.clear();
+  }
+
   /**
    * Initializes genome and metrics for either Mitosis or Meiosis phases
    */

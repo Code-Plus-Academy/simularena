@@ -161,6 +161,7 @@ export class MitosisFSM {
 
   public reset(initialPhase?: SimulationPhase): void {
     this.timeManager.reset();
+    this.engine.resetTimeline();
     const proc = this.engine.getProcess();
     const defaultPhase = 
       proc === 'MITOSIS' ? 'INTERPHASE_G2' :

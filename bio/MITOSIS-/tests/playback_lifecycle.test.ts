@@ -149,7 +149,7 @@ test('PLAYBACK 3: pause() halts advancement with zero tick drift over a 10-secon
 
   const state = fsm.getTimeManager().getState();
   assert.equal(state.tickCount, 10, 'paused interval must produce zero tick drift');
-  assert.equal(state.simulationTimeSeconds, 10 * FIXED_DT);
+  assert.ok(Math.abs(state.simulationTimeSeconds - 10 * FIXED_DT) < 1e-9);
   assert.equal(state.isPaused, true);
 
   fsm.destroy();
