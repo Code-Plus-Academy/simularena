@@ -131,6 +131,9 @@ export class TimeManager {
     if (!this.frameScheduler) {
       return false;
     }
+    // Capture the narrowed reference: TypeScript narrowing does not carry
+    // property types into closure bodies, so tickLoop must use a local const.
+    const scheduler: FrameScheduler = this.frameScheduler;
     this.isPaused = false;
     this.lastFrameTimestampMs = null;
     const tickLoop = (timestampMs: number): void => {
@@ -142,9 +145,9 @@ export class TimeManager {
         this.lastFrameTimestampMs = timestampMs;
         this.updateWallClock(Math.min(frameDeltaSeconds, TimeManager.MAX_FRAME_DELTA_SECONDS));
       }
-      this.autoAdvanceHandle = this.frameScheduler.requestFrame(tickLoop);
+      this.autoAdvanceHandle = scheduler.requestFrame(tickLoop);
     };
-    this.autoAdvanceHandle = this.frameScheduler.requestFrame(tickLoop);
+    this.autoAdvanceHandle = scheduler.requestFrame(tickLoop);
     return true;
   }
 
