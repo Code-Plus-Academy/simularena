@@ -3,6 +3,10 @@
  * 
  * Orchestrates biological state transitions for both Mitosis and Meiosis.
  * Binds TimeManager and BiologicalStateEngine together into an executable simulation loop.
+ *
+ * Playback clock (Issue #1): start()/pause() own the single authoritative
+ * automatic playback loop inside TimeManager. No component-level timers or
+ * animation loops drive simulation time.
  */
 
 import { BiologicalStateEngine } from './BiologicalStateEngine.ts';
@@ -55,10 +59,12 @@ export class MitosisFSM {
 
   public start(): void {
     this.timeManager.resume();
+    this.timeManager.startAutoAdvance();
   }
 
   public pause(): void {
     this.timeManager.pause();
+    this.timeManager.stopAutoAdvance();
   }
 
   public step(): void {
@@ -203,6 +209,7 @@ export class MitosisFSM {
   }
 
   public destroy(): void {
+    this.timeManager.stopAutoAdvance();
     if (this.unsubscribeTimeTick) {
       this.unsubscribeTimeTick();
       this.unsubscribeTimeTick = null;
