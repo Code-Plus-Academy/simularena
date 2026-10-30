@@ -45,6 +45,7 @@ This is both a UI state-coherence issue and a scientific-communication risk. It 
 
 ## Related issues
 
+- [#27](https://github.com/Code-Plus-Academy/simularena/issues/27) — tracking issue for BIO-TIME-01.
 - [#3](https://github.com/Code-Plus-Academy/simularena/issues/3) — metric scope and reproductive event staging.
 - [#26](https://github.com/Code-Plus-Academy/simularena/issues/26) — exact-tick seek and engine/playback clock coherence.
 - [#16](https://github.com/Code-Plus-Academy/simularena/issues/16) — reset engine timeline/keyframe history on process switch.
