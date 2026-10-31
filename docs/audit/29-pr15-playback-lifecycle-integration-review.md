@@ -1,6 +1,6 @@
 # SimulArena — PR #15 Playback Lifecycle Integration Review
 
-**Audit date:** 2026-10-30 16:54 IST  
+**Audit date:** 2026-10-31 17:56 IST  
 **Reviewed application baseline:** `main` at `46aab71f131db75eb59c879943546134ae00856a`  
 **Reviewed PR head:** `fbbfc565158a1936fe65721c8fe12ef7d18512d6`  
 **Audit branch before this document:** `audit/simularena-source-review-2026-10-29` at `9313914849413280514000e307e89766bf112b8e`  
@@ -78,12 +78,13 @@ Tracked in [issue #19](https://github.com/Code-Plus-Academy/simularena/issues/19
 ## PR15-CI-01 / PR15-COVERAGE-01 — Test claim and integration coverage
 
 ### Evidence
-- [`.github/workflows/webpack.yml`](https://github.com/Code-Plus-Academy/simularena/blob/fbbfc565158a1936fe65721c8fe12ef7d18512d6/.github/workflows/webpack.yml) runs `npm install` and `npx webpack` under Node 18, 20 and 22. It does not run `npm test` or `npm run build`.
+- [`.github/workflows/webpack.yml`](https://github.com/Code-Plus-Academy/simularena/blob/fbbfc565158a1936fe65721c8fe12ef7d18512d6/.github/workflows/webpack.yml) explicitly runs `npm install` and `npx webpack` under Node 18, 20 and 22; it has no `npm test` step.
 - [`package.json`](https://github.com/Code-Plus-Academy/simularena/blob/fbbfc565158a1936fe65721c8fe12ef7d18512d6/package.json) defines `test` as `npx tsx --test bio/MITOSIS-/tests/*.test.ts` and `build` as `next build`.
-- The new `playback_lifecycle.test.ts` tests FSM/TimeManager behavior through a deterministic scheduler. It does not exercise `MitosisVerticalSliceView.handleTogglePlay`, `switchProcess`, or onboarding gating.
+- The actual [Actions run #40923914824](https://github.com/Code-Plus-Academy/simularena/actions/runs/40923914824) logs show `npx webpack` invoking the repository's Webpack CI bridge, which triggers `next build`. The logs record successful compilation, lint/type validity checks, and static page generation (7/7) for the Node 18, 20 and 22 jobs.
+- The new `playback_lifecycle.test.ts` tests FSM/TimeManager behavior through a deterministic scheduler. The workflow does not invoke `npm test`, and these tests do not exercise `MitosisVerticalSliceView.handleTogglePlay`, `switchProcess`, or onboarding gating.
 
 ### Impact
-The green [Actions run #40923914824](https://github.com/Code-Plus-Academy/simularena/actions/runs/40923914824) proves the Webpack build step succeeded in its three Node matrix jobs, not that the new tests or Next production build ran. The PR body says tests were executed via CI; the workflow steps do not support that claim.
+The green Actions run substantiates the Next.js production build/type-check path executed through the Webpack bridge across the Node matrix. It does **not** substantiate the PR body's claim that the new playback tests were executed via CI, nor does it validate mounted browser controls, rendered HUD/geometry, or playback integration.
 
 ### Required resolution
 - Add `npm test` and `npm run build` as explicit CI steps.
