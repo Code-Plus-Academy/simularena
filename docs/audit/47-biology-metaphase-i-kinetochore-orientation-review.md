@@ -28,6 +28,16 @@ As a result, the engine, SAC calculation, lesson explanation, and rendered pole-
 
 This finding is distinct from issue [#37](https://github.com/Code-Plus-Academy/simularena/issues/37) (SAC applicability) and issue [#42](https://github.com/Code-Plus-Academy/simularena/issues/42) (anaphase state discarded on phase transition). It concerns the Metaphase I attachment/orientation semantics.
 
+### Scientific reference cross-check
+
+The terminology and distinction were checked against published biology references:
+
+- Watanabe, “Geometry and force behind kinetochore orientation: lessons from meiosis,” *Nature Reviews Molecular Cell Biology* (2012), describes sister kinetochores attaching from the same pole in meiosis I and opposite poles in mitosis. [Article](https://doi.org/10.1038/nrm3349)
+- Ishiguro, “The cohesin complex in mammalian meiosis,” *Genes to Cells* (2019), describes monopolar sister-kinetochore orientation in meiosis I and mitosis-like sister bi-orientation in meiosis II. [Article](https://doi.org/10.1111/gtc.12652)
+- *Molecular Biology of the Cell*, NCBI Bookshelf, “Meiosis,” explains the same-pole behavior of sister kinetochores in meiosis I and opposite-pole attachment in meiosis II. [Chapter](https://www.ncbi.nlm.nih.gov/books/NBK26840/)
+
+These references support the broad biological distinction. They do not validate the application's complete simplified attachment/tension/SAC model; that requires a domain-expert review.
+
 ## Recommended remediation
 
 1. Separate per-kinetochore attachment from chromosome/sister-pair orientation and from tension/checkpoint state; do not overload one enum as all three.
@@ -42,7 +52,7 @@ This finding is distinct from issue [#37](https://github.com/Code-Plus-Academy/s
 - [ ] Attachment labels and attached microtubule/target-pole fields are mutually consistent.
 - [ ] Metaphase II and mitosis assert sister bi-orientation to opposite poles.
 - [ ] SAC/tension assertions distinguish the modeled configurations and phases.
-- [ ] Tests assert pole mapping, orientation, attachment semantics, and checkpoint consistency for Metaphase I vs II.
+- [ ] Tests assert pole mapping, orientation, attachment semantics, and checkpoint consistency for Metaphase I vs Metaphase II.
 - [ ] Browser acceptance verifies the rendered bivalents, HUD, and lesson explanation agree.
 - [ ] Scientific review confirms terminology and abstraction before release.
 
