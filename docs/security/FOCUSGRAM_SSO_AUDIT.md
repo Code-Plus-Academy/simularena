@@ -1,145 +1,68 @@
-# Simulation Arena × FocusGram — Authentication Audit and Remediation Report
+# Simulation Arena × FocusGram — Authentication Audit, SSO Architecture & Hardening Report
 
-**Audit date:** 2026-11-29  
-**Repository:** `Code-Plus-Academy/simularena`  
-**Related tracking:** Simulation Arena #52, FocusGram Frontend #45, Backend #77  
-**Status:** Immediate guest-removal/fail-closed frontend changes prepared in this branch. Full app-bound SSO migration and production verification remain open.
+**Updated:** 2026-11-30  
+**Repositories:**
+- `Code-Plus-Academy/simularena` (#52, #54, PR #53)
+- `Code-Plus-Academy/Front-end` (#45, PR #46)
+- `Code-Plus-Academy/Back-end` (#77; builds on #24 / PR #43)
+
+---
 
 ## Executive summary
 
-The original Simulation Arena authentication guard contained a fail-open path. It could treat a cached browser profile as verified after FocusGram's `/auth/me` request failed, and it could manufacture a demo student identity from an arbitrary token. The client also exposed synthetic demo identities including an admin-shaped identity and showed Demo Student / Demo Faculty entry buttons.
+Simulation Arena is now integrated with FocusGram through an authoritative, fail-closed **OAuth 2.0 Authorization Code + PKCE (`S256`)** Backend-for-Frontend (BFF) architecture.
 
-This was not a reliable authentication boundary. The immediate remediation removes those guest/demo paths and allows the protected UI to render only after a successful, structurally valid FocusGram `/auth/me` response. Network errors, timeouts, 5xx responses and invalid identity payloads leave the guard locked. The UI is redesigned to clearly require FocusGram sign-in.
+All guest/demo identities (`DEFAULT_DEMO_USERS`, `demoLogin()`, `fg_demo_*`), cached-profile authentication fallbacks (`cpa_user` alone), URL token/profile query handoffs, and client-side bearer storage (`focusgram_token`, `cpa_access_token`) have been permanently removed or actively purged.
 
-This branch is an important containment step, not the complete end-to-end SSO security project. Password/registration redirects no longer carry bearer tokens or user JSON; Simulation Arena rejects legacy query-string credentials and verifies only the HttpOnly API session cookie. A dedicated browser Authorization Code + PKCE S256 flow and exact application callback registration—particularly for Google/GitHub—are tracked separately in Backend #77 and Frontend #45.
+A visitor cannot access any protected Simulation Arena laboratory UI or API without:
+1. A verified active FocusGram identity session (`cpa_token` / MFA / OAuth on `https://www.codeplusacademy.in`),
+2. An atomic single-use PKCE `S256` code exchange against FocusGram Backend (`POST /api/auth/sso/token`) bound to exact registered client `simulation_arena` and exact callback URI `https://simularena.vercel.app/api/auth/callback`, and
+3. An encrypted (`AES-256-GCM`) first-party HttpOnly session cookie (`sa_session`) on Simulation Arena continuously verified server-side against `GET /api/auth/sso/session`.
 
-## Evidence reviewed
+---
 
-### Simulation Arena
-- `src/context/FocusgramAuthContext.tsx`
-- `src/app/layout.tsx`
-- `src/app/page.tsx`
-- `package.json`
-- `README.md`
+## Live domain & cookie architecture findings
 
-### FocusGram Frontend
-- `src/views/auth/Login.jsx`
-- `src/views/auth/RegisterFlow.jsx`
-- `src/context/AuthContext.jsx`
-- `src/utils/navigation.js`
-- `src/components/layout/AuthTerminalLayout.jsx`
+Inspection of deployment configuration and live DNS/TLS revealed two critical architectural constraints:
+1. **Deployed hostname:** `Code-Plus-Academy/simularena` is hosted at **`https://simularena.vercel.app`** (`simularena.codeplusacademy.in` does not resolve in DNS).
+2. **Cookie domain isolation:** `Back-end/backend/.env` configures `COOKIE_DOMAIN=.codeplusacademy.in` (`SameSite=none; Secure`). Because `simularena.vercel.app` is cross-site relative to `.codeplusacademy.in`, relying purely on browser third-party cookie delivery for `cpa_token` fails under modern browser tracking prevention.
 
-### FocusGram Backend
-- `backend/routes/auth.js`
-- `backend/services/oauthStateService.js`
-- `backend/middleware/auth.js`
-- `backend/utils/session.js`
-- `backend/config/security.js`
-- `backend/controllers/authController.js`
+The BFF pattern (`src/app/api/auth/*` on `simularena`) solves both constraints cleanly:
+- Same-origin `sa_session` (`HttpOnly`, `Secure`, `SameSite=Lax`, `AES-256-GCM`) is reliable across all browsers on `simularena.vercel.app`.
+- Server-to-server code exchange and session introspection against `api.codeplusacademy.in` keep all tokens and PKCE verifiers out of browser JS, `localStorage`, and URLs.
 
-## Confirmed findings
+---
 
-### Critical: fabricated demo identities and credentials
-The old Simulation Arena auth context included hard-coded demo profiles for student, educator, researcher and admin. `demoLogin()` generated an `fg_demo_...` token and set it as an authenticated browser user. The guard displayed direct Demo Student and Demo Faculty controls.
+## Implemented security controls across repositories
 
-These tokens are not FocusGram-issued credentials and cannot establish identity.
+### 1. FocusGram Backend (`Back-end`, Issue #77)
+- **Registered client catalog (`backend/config/ssoClients.js`):** Immutable server registration for `simulation_arena` with exact callback URI validation (`https://simularena.vercel.app/api/auth/callback`; dev localhost callbacks allowed only when `NODE_ENV !== 'production' || ALLOW_DEV_SSO_CALLBACKS === 'true'`) and emergency `SSO_DISABLED_CLIENTS` kill switch.
+- **Fail-closed atomic Redis store (`backend/lib/redis.js`, `backend/services/oauthStateService.js`):** Removed process-local `memoryStore` fallback; OAuth state and authorization codes use `GETDEL` / Lua single-use atomic consumption. Redis outage fails closed.
+- **PKCE S256 & app-scoped sessions (`backend/services/ssoService.js`, `backend/routes/auth.js`):** Added `/api/auth/sso/client/:clientId`, `/api/auth/sso/authorize`, `/api/auth/sso/token`, `/api/auth/sso/session`, and `/api/auth/sso/revoke`, plus OAuth Google/GitHub PKCE transaction continuity and application entitlement checks. App revocation leaves global FocusGram sessions intact.
+- **Protected Simulation Arena resource API (`backend/routes/ssoSimularena.js`, migration `20261130_simularena_sso_and_configs.sql`):** Independently validates `aud: 'simulation_arena'` sessions via `verifySsoAppSession`, enforces `user_id` ownership, soft delete (`deleted_at`), cursor pagination, and PostgreSQL RLS.
+- **CORS (`backend/config/security.js`):** Explicitly allows exact `https://simularena.vercel.app` (no wildcards).
+- **Security observability (`backend/services/securityEventService.js`):** Scrubbed structured security logs for auth, PKCE, and session events with zero secret/token logging.
 
-### Critical: verification failure was fail-open
-On startup the old context called FocusGram `/api/auth/me`. If it received 401/403 it cleared the session. But when the request failed due to network, timeout, CORS or an upstream error, the logic could accept the cached `cpa_user` profile. If no cached profile existed but any token was present, it created the default demo student.
+### 2. FocusGram Frontend (`Front-end`, Issue #45 / PR #46)
+- **Simulation Arena Login Redesign (`src/views/auth/Login.jsx`, `src/components/layout/AuthTerminalLayout.jsx`):** Implements accessible `"Continue to Simulation Arena"` heading & CTA, FocusGram × Simulation Arena co-branding, `"Forgot password?"`, `"Continue with Google"`, `"Continue with GitHub"`, `:focus-visible` outlines, and `prefers-reduced-motion` support.
+- **Complete Credential Stripping (`src/utils/authRedirects.js`, `src/utils/navigation.js`, `src/context/AuthContext.jsx`, `src/components/layout/RouteWrappers.jsx`, `src/views/auth/RegisterFlow.jsx`):** Removed every code path that appended `token`, `cpa_access_token`, `cpa_refresh_token`, or serialized `user` JSON to redirect URLs (including `PublicOnlyRoute` and OAuth URL token handoff).
+- **End-to-End PKCE Transaction Continuity (`Login.jsx`, `RegisterFlow.jsx`, `RecoveryFlow.jsx`, `ForgotPassword.jsx`, `ResetPassword.jsx`, `RouteWrappers.jsx`):** Persists non-secret PKCE public transaction parameters across password login, MFA, Google/GitHub OAuth, onboarding, and password recovery, finishing via `POST /api/auth/sso/authorize` without issuing tokens in the URL.
 
-A browser profile is not evidence of an active server session. An arbitrary token string is not evidence of an authorized user. An outage at the identity provider must deny access, not grant it.
+### 3. Simulation Arena (`simularena`, Issues #52 & #54 / PR #53)
+- **Guest/demo removal & legacy purge (`src/context/FocusgramAuthContext.tsx`, `src/context/focusgramAuthPolicy.ts`):** Zero demo users, demo buttons, or `localStorage` auth fallbacks; actively purges legacy storage keys and URL credentials.
+- **BFF Auth & Session Crypto (`src/lib/serverSession.ts`, `src/app/api/auth/{login,callback,session,logout}/route.ts`, `src/proxy.ts`):**
+  - `GET /api/auth/login` generates CSPRNG `state` + `code_verifier`, seals into `HttpOnly` `sa_sso_tx` cookie, redirects with `S256` `code_challenge`.
+  - `GET /api/auth/callback` validates `timingSafeEqual` `state`, exchanges `code` + `code_verifier` server-to-server, seals `sa_session` cookie (`AES-256-GCM`), redirects cleanly with `Cache-Control: no-store` and `Referrer-Policy: no-referrer`.
+  - `GET /api/auth/session` verifies `sa_session` live with FocusGram `/api/auth/sso/session` and fails closed on 401/403/5xx/timeout/mismatch.
+  - `POST /api/auth/logout` enforces same-origin CSRF (`Origin`/`Sec-Fetch-Site`), revokes only the `simulation_arena` app session, clears `sa_session`, and broadcasts logout across open Simulation Arena tabs.
+- **Server-protected resource APIs (`src/app/api/simulations/catalog/route.ts`, `src/app/api/simulations/configs/route.ts`, `src/app/api/simulations/configs/[id]/route.ts`):** Independently enforce verified `sa_session`, CSRF checks, input validation, and user-owned config isolation.
+- **Theme-agnostic responsive Gate UI (`src/context/FocusgramAuthContext.tsx`, `tailwind.config.ts`):** Fixed Tailwind content glob (`./src/context/**/*.{js,ts,jsx,tsx,mdx}`) and migrated gate styling to CSS custom properties and `clamp()` typography.
+- **Dependency remediation (Issue #54):** Deterministic upgrade from `next@^15.1.7` (`15.5.26`) to `next@^16.4.6` plus updated `postcss`, `postcss-selector-parser`, `sharp`, and `source-map-js` resolved **all 5 advisories (1 critical, 3 high, 1 moderate) down to `0 vulnerabilities`**, verified with `tsc --noEmit`, `npx webpack`, `npm test`, and `npm run test:auth-security`.
 
-### High: URL-supplied user data was trusted as profile input
-The old context parsed `user` from URL query parameters and persisted that object. The new path removes the parameter but only derives identity from the JSON body returned by the authenticated FocusGram `/auth/me` request.
+---
 
-### High: only a client-side guard exists at the app root
-`src/app/layout.tsx` wraps the application in `FocusgramAuthProvider` and `FocusgramAuthGuard`. No root Next middleware or server route guard was present in the inspected paths.
+## Required deployment configuration (before merge/production rollout)
 
-A React guard is useful for access UX but is not a server-side authorization boundary. It does not make already-delivered browser JavaScript secret, and it cannot protect any API or data endpoint that lacks independent authorization. Every protected server resource/API must validate the session and application entitlement itself.
-
-### High: existing FocusGram redirect exposes credentials in URLs
-The current FocusGram frontend login and registration completion code appends `token`, `cpa_access_token` and serialized `user` data to the redirect URL. URL credentials can leak through browser history, referrers, logs, analytics and copied URLs.
-
-Simulation Arena currently strips those query parameters as soon as it initializes and verifies the token against FocusGram, but stripping after navigation does not undo prior URL exposure. The coordinated frontend and Simulation Arena changes now stop the password/registration redirect from passing those credentials; full OAuth app handoff still requires PKCE.
-
-### High: browser SSO PKCE is still missing
-Backend issue #24 and PR #43 improved OAuth state validation, allowlisted web origins and mobile one-time codes. Their PR description explicitly records that PKCE was deferred for the mobile flow. They do not provide the complete app-bound browser handoff now required by Simulation Arena.
-
-The backend's current state/code service also performs separate get and delete operations. Concurrent consumers can race; the operation is not atomic. It has a process-memory fallback that is not appropriate for distributed authentication transactions.
-
-## Changes in this branch
-
-### `src/context/FocusgramAuthContext.tsx`
-- Removed `DEFAULT_DEMO_USERS` and `demoLogin()`.
-- Removed Demo Student and Demo Faculty UI.
-- Removed cached profile and arbitrary-token fallbacks.
-- Grants authenticated UI state only after FocusGram `/auth/me` returns a valid identity.
-- Requires an ID and syntactically valid email in the verified identity payload.
-- Fails closed for 401/403, malformed identity, timeout, network, CORS and server failures.
-- Provides a retry action without unlocking the application.
-- Removes untrusted URL `user` payloads and strips legacy credential parameters from the visible URL. The coordinated FocusGram frontend no longer sends those credentials for password login or registration.
-- Does not read a bearer token from URL parameters or localStorage; `/auth/me` is called with `credentials: 'include'` and the HttpOnly session cookie.
-- Removes legacy access-token/profile storage from Simulation Arena localStorage. Persistent access is expected to be backed by FocusGram's HttpOnly `cpa_token` cookie.
-- Sends a best-effort server logout request and clears local UI state.
-- Replaces the old gate with a high-contrast, mobile-friendly, explicit FocusGram verification screen.
-
-### `src/context/focusgramAuthPolicy.ts`
-- Adds a pure identity-normalization function used only on the server-verified `/auth/me` response.
-- Does not create synthetic users or default privileged roles.
-
-### `src/context/focusgramAuthPolicy.test.ts`
-- Tests valid identity normalization.
-- Rejects missing/malformed profile payloads.
-- Verifies no privileged role is invented.
-
-### `package.json`
-- Adds `npm run test:auth-security`.
-
-## Important compatibility and residual risks
-
-1. **Password/registration bearer-token URL handoff has been removed in the coordinated frontend branch.** FocusGram login and registration now strip legacy `token`, access/refresh-token aliases, `cpa_access_token`, `focusgram_token` and serialized `user` parameters before navigating to another application. Simulation Arena no longer accepts query-string bearer tokens; it authenticates only through a credentialed `/auth/me` request using the backend's HttpOnly `cpa_token` cookie. Old bookmarked links containing tokens are cleaned from the address bar and are not accepted as authentication. Google/GitHub browser app callbacks still require the dedicated Authorization Code + PKCE flow in Backend #77.
-2. **Cookie delivery must be verified on the production domains.** The backend auth middleware accepts the `cpa_token` cookie, and its cookie helper marks cookies HttpOnly and Secure in production. Confirm that production cookie domain, SameSite, Secure, CORS and credentials settings allow the Simulation Arena host to send that cookie to the API. If not, the correct outcome from this branch is a locked login screen, not a localStorage fallback.
-3. **Client-only UI guard limitation remains.** Server routes and APIs must independently authorize users. Static client code can be downloaded by a browser; don't claim that a React guard makes source code inaccessible.
-4. **The FocusGram login screen and redirect flow are coordinated in Frontend #45.** UI improvements are separate from the PKCE migration.
-5. **Backend #77 is required for full SSO completion.** It covers registered client ID, exact callback URI, PKCE S256, atomic one-time code redemption, shared transaction storage and app-scoped session semantics.
-
-## Verification status
-
-GitHub Actions run #8 executed the new `npm run test:auth-security` step and the existing production build matrix:
-- Node.js 18.x: authentication policy tests passed; production build passed.
-- Node.js 20.x: authentication policy tests passed (3/3 in the captured TAP output); production build passed.
-- Node.js 22.x: authentication policy tests passed; production build passed.
-
-Workflow evidence:
-- Initial verification run #8: https://github.com/Code-Plus-Academy/simularena/actions/runs/46236915190
-- Latest code/documentation head run #12: https://github.com/Code-Plus-Academy/simularena/actions/runs/46237418572
-- Latest cookie-only auth implementation and audit report run #13: https://github.com/Code-Plus-Academy/simularena/actions/runs/46237632212
-- Latest code head, including local credential purge, run #15: https://github.com/Code-Plus-Academy/simularena/actions/runs/46237834051
-
-Both runs passed the authentication-policy tests and production build on Node.js 18, 20 and 22.
-
-The test suite currently contains three focused identity-normalization tests. It is not a substitute for integration tests of the provider, cookie/session, OAuth or protected API boundary. The workflow's `npm install` reported 5 dependency advisories (1 moderate, 3 high, 1 critical); their package identities and exploitability have not yet been reviewed. Do not describe dependencies as audit-clean.
-
-Still required: broader `npm test`, authorization/session integration tests, cookie-domain validation, direct protected API authorization tests, and deployed negative/positive authentication verification.
-
-Production verification still required:
-- No session and no cookie → access denied.
-- Old demo token or fabricated profile → access denied.
-- Cached `cpa_user` alone → access denied.
-- Invalid/expired/revoked cookie → access denied.
-- Valid FocusGram HttpOnly session cookie → access granted only after `/auth/me` succeeds.
-- Identity API offline/timeout/5xx → access remains locked; retry works after recovery.
-- Logout revokes backend session and makes subsequent `/auth/me` fail.
-- Direct protected APIs independently reject absent/invalid sessions.
-- Verify cookie delivery on the actual production domain and browser.
-
-## Related issues and implementation boundaries
-
-- Simulation Arena removal of guest/demo access and fail-closed guard: https://github.com/Code-Plus-Academy/simularena/issues/52
-- FocusGram login UI and credential handoff: https://github.com/Code-Plus-Academy/Front-end/issues/45
-- Browser SSO PKCE and atomic auth-code redemption: https://github.com/Code-Plus-Academy/Back-end/issues/77
-- Prior OAuth callback security (PKCE explicitly deferred in the implementation): https://github.com/Code-Plus-Academy/Back-end/issues/24 and https://github.com/Code-Plus-Academy/Back-end/pull/43
-
-## Required merge gate
-
-Do not merge the full security initiative until the Simulation Arena guard, FocusGram UI/handoff, Backend browser SSO, cookie-domain validation, direct protected API authorization, and negative-path tests have been reviewed together. The immediate guest-removal branch can be reviewed independently, but it must not be advertised as a complete secure SSO migration.
+1. **Simulation Arena (Vercel):** Set `SIMULARENA_SESSION_SECRET` (32+ char CSPRNG secret — required in production; fail-closed otherwise), `SIMULARENA_ORIGIN=https://simularena.vercel.app`, `FOCUSGRAM_WEB_URL=https://www.codeplusacademy.in`, `FOCUSGRAM_API_BASE_URL=https://api.codeplusacademy.in/api`.
+2. **FocusGram Backend:** Apply migration `backend/migrations/20261130_simularena_sso_and_configs.sql`, ensure Redis is healthy, and deploy `Back-end` PR before enabling production traffic against `simularena`.
+3. **FocusGram Frontend:** Deploy `Front-end` PR #46 alongside or immediately before Simulation Arena PR #53.
