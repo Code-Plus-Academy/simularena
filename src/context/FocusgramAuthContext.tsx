@@ -143,6 +143,7 @@ export const FocusgramAuthProvider: React.FC<{ children: React.ReactNode }> = ({
       const identity = normalizeVerifiedFocusgramIdentity(data);
       if (!identity) {
         clearStoredAuth();
+        pendingTokenRef.current = null;
         setUser(null);
         setAuthError('FocusGram returned an incomplete identity. Sign in again to continue.');
         return;
