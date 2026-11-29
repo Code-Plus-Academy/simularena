@@ -79,6 +79,9 @@ export const FocusgramAuthProvider: React.FC<{ children: React.ReactNode }> = ({
     setIsLoading(true);
     setAuthError(null);
     setUser(null);
+    // Purge any credentials/profiles left by the removed guest/demo or
+    // legacy bearer-token implementation. They are never used for auth.
+    clearStoredAuth();
 
     try {
       const params = new URLSearchParams(window.location.search);
