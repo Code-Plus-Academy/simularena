@@ -1,6 +1,6 @@
 'use client';
 
-import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { IconShield, IconLock, IconUser } from '@/components/icons/AppIcons';
 import { normalizeVerifiedFocusgramIdentity } from './focusgramAuthPolicy';
 
@@ -71,11 +71,6 @@ export const FocusgramAuthProvider: React.FC<{ children: React.ReactNode }> = ({
   const [user, setUser] = useState<FocusgramUser | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [authError, setAuthError] = useState<string | null>(null);
-  // Keep a just-returned legacy SSO token in memory across retries after its
-  // query parameter has been removed from the address bar. This is transitional
-  // compatibility only; the coordinated app-bound PKCE exchange will replace it.
-  const pendingTokenRef = useRef<string | null>(null);
-
   // The API's /auth/me response is the only source of identity. URL profile
   // payloads and localStorage profile caches are deliberately ignored.
   const verifySession = useCallback(async () => {
@@ -85,23 +80,12 @@ export const FocusgramAuthProvider: React.FC<{ children: React.ReactNode }> = ({
     setAuthError(null);
     setUser(null);
 
-    let activeToken: string | null = null;
     try {
       const params = new URLSearchParams(window.location.search);
-      const urlToken =
-        params.get('token') ||
-        params.get('cpa_access_token') ||
-        params.get('focusgram_token');
-      if (urlToken) pendingTokenRef.current = urlToken;
-      activeToken = urlToken || pendingTokenRef.current;
-      // Retire legacy browser-stored bearer tokens. A persistent FocusGram
-      // session must be supplied by the HttpOnly cookie, not localStorage.
-      clearStoredAuth();
-
-      // Remove credential/profile material from the visible URL immediately.
-      // Bearer query handoff is retained only as a temporary compatibility
-      // bridge until the coordinated app-specific PKCE exchange is deployed.
-      const sensitiveKeys = ['token', 'cpa_access_token', 'focusgram_token', 'user'];
+      // Remove credentials/profile material from legacy URLs, but never
+      // consume it as an authentication credential. The API's HttpOnly
+      // cpa_token cookie is the only accepted browser session transport.
+      const sensitiveKeys = ['token', 'access_token', 'accessToken', 'refresh_token', 'refreshToken', 'cpa_access_token', 'focusgram_token', 'user'];
       if (sensitiveKeys.some((key) => params.has(key))) {
         sensitiveKeys.forEach((key) => params.delete(key));
         const cleanSearch = params.toString();
@@ -109,7 +93,7 @@ export const FocusgramAuthProvider: React.FC<{ children: React.ReactNode }> = ({
         window.history.replaceState({}, document.title, cleanUrl);
       }
     } catch {
-      activeToken = null;
+      // URL cleanup is best effort; absence of a cookie still fails closed.
     }
 
     const controller = new AbortController();
@@ -120,7 +104,6 @@ export const FocusgramAuthProvider: React.FC<{ children: React.ReactNode }> = ({
         method: 'GET',
         headers: {
           Accept: 'application/json',
-          ...(activeToken ? { Authorization: `Bearer ${activeToken}` } : {}),
         },
         credentials: 'include',
         cache: 'no-store',
@@ -129,8 +112,7 @@ export const FocusgramAuthProvider: React.FC<{ children: React.ReactNode }> = ({
 
       if (response.status === 401 || response.status === 403) {
         clearStoredAuth();
-        pendingTokenRef.current = null;
-        setUser(null);
+          setUser(null);
         setAuthError(null);
         return;
       }
@@ -143,14 +125,12 @@ export const FocusgramAuthProvider: React.FC<{ children: React.ReactNode }> = ({
       const identity = normalizeVerifiedFocusgramIdentity(data);
       if (!identity) {
         clearStoredAuth();
-        pendingTokenRef.current = null;
         setUser(null);
         setAuthError('FocusGram returned an incomplete identity. Sign in again to continue.');
         return;
       }
 
-      pendingTokenRef.current = null;
-      const verifiedUser: FocusgramUser = {
+        const verifiedUser: FocusgramUser = {
         ...identity,
         // No bearer credential is retained in React profile state.
         token: '',
