@@ -1,6 +1,6 @@
 'use client';
 
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import { IconShield, IconLock, IconUser } from '@/components/icons/AppIcons';
 import { normalizeVerifiedFocusgramIdentity } from './focusgramAuthPolicy';
 
@@ -71,6 +71,10 @@ export const FocusgramAuthProvider: React.FC<{ children: React.ReactNode }> = ({
   const [user, setUser] = useState<FocusgramUser | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [authError, setAuthError] = useState<string | null>(null);
+  // Keep a just-returned legacy SSO token in memory across retries after its
+  // query parameter has been removed from the address bar. This is transitional
+  // compatibility only; the coordinated app-bound PKCE exchange will replace it.
+  const pendingTokenRef = useRef<string | null>(null);
 
   // The API's /auth/me response is the only source of identity. URL profile
   // payloads and localStorage profile caches are deliberately ignored.
@@ -91,7 +95,8 @@ export const FocusgramAuthProvider: React.FC<{ children: React.ReactNode }> = ({
       const storedToken =
         localStorage.getItem('focusgram_token') ||
         localStorage.getItem('cpa_access_token');
-      activeToken = urlToken || storedToken;
+      if (urlToken) pendingTokenRef.current = urlToken;
+      activeToken = urlToken || storedToken || pendingTokenRef.current;
 
       // Remove credential/profile material from the visible URL immediately.
       // Bearer query handoff is retained only as a temporary compatibility
@@ -124,6 +129,7 @@ export const FocusgramAuthProvider: React.FC<{ children: React.ReactNode }> = ({
 
       if (response.status === 401 || response.status === 403) {
         clearStoredAuth();
+        pendingTokenRef.current = null;
         setUser(null);
         setAuthError(null);
         return;
@@ -142,6 +148,7 @@ export const FocusgramAuthProvider: React.FC<{ children: React.ReactNode }> = ({
         return;
       }
 
+      pendingTokenRef.current = null;
       const verifiedUser: FocusgramUser = {
         ...identity,
         token: activeToken || '',
@@ -209,6 +216,7 @@ export const FocusgramAuthProvider: React.FC<{ children: React.ReactNode }> = ({
 
   const logout = useCallback(() => {
     clearStoredAuth();
+    pendingTokenRef.current = null;
     setUser(null);
     setAuthError(null);
   }, []);
