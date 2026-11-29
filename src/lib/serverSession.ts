@@ -417,6 +417,7 @@ export async function verifyBffSessionFromCookieValue(
       headers: {
         Accept: 'application/json',
         Authorization: `Bearer ${sealed.appToken}`,
+        'User-Agent': 'SimulArena-BFF/1.0 (+https://simulationarena.codeplusacademy.in)',
       },
       cache: 'no-store',
       signal: controller.signal,

@@ -70,6 +70,7 @@ export async function GET(request: Request) {
         headers: {
           'Content-Type': 'application/json',
           Accept: 'application/json',
+          'User-Agent': 'SimulArena-BFF/1.0 (+https://simulationarena.codeplusacademy.in)',
         },
         body: JSON.stringify({
           grant_type: 'authorization_code',
@@ -87,8 +88,49 @@ export async function GET(request: Request) {
     }
 
     if (!tokenResponse.ok) {
-      const errCode =
-        tokenResponse.status === 403 ? 'access_forbidden' : 'token_exchange_failed';
+      const contentType = tokenResponse.headers.get('content-type') || '';
+      const cfMitigated = tokenResponse.headers.get('cf-mitigated') || '';
+      const rawText = await tokenResponse.text().catch(() => '');
+      let backendError = '';
+      if (contentType.includes('application/json') && rawText) {
+        try {
+          const parsed = JSON.parse(rawText) as { error?: unknown };
+          if (typeof parsed?.error === 'string') {
+            backendError = parsed.error.trim();
+          }
+        } catch {
+          // ignore parse failure
+        }
+      }
+
+      console.error('[SimulArena SSO Callback] Token exchange rejected', {
+        status: tokenResponse.status,
+        backendError: backendError || null,
+        cfMitigated: cfMitigated || null,
+        contentType,
+      });
+
+      const backendErrorMap: Record<string, string> = {
+        EMAIL_NOT_VERIFIED: 'email_not_verified',
+        ACCOUNT_DEACTIVATED: 'account_deactivated',
+        SESSION_REVOKED: 'session_revoked',
+        CLIENT_REVOKED: 'client_revoked',
+        INVALID_CLIENT: 'client_revoked',
+        CLIENT_MISMATCH: 'client_revoked',
+        INVALID_REDIRECT_URI: 'redirect_uri_mismatch',
+        REDIRECT_URI_MISMATCH: 'redirect_uri_mismatch',
+      };
+
+      let errCode = 'token_exchange_failed';
+      if (tokenResponse.status === 403) {
+        if (backendError && backendErrorMap[backendError]) {
+          errCode = backendErrorMap[backendError];
+        } else if (cfMitigated || !contentType.includes('application/json')) {
+          errCode = 'upstream_waf_blocked';
+        } else {
+          errCode = 'access_forbidden';
+        }
+      }
       return buildFailureRedirect(appOrigin, errCode, secure);
     }
 

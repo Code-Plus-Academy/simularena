@@ -39,6 +39,7 @@ export async function POST(request: Request) {
             'Content-Type': 'application/json',
             Accept: 'application/json',
             Authorization: `Bearer ${sealed.appToken}`,
+            'User-Agent': 'SimulArena-BFF/1.0 (+https://simulationarena.codeplusacademy.in)',
           },
           body: '{}',
           cache: 'no-store',
