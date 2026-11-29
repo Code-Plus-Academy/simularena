@@ -112,7 +112,7 @@ export const FocusgramAuthProvider: React.FC<{ children: React.ReactNode }> = ({
 
       if (response.status === 401 || response.status === 403) {
         clearStoredAuth();
-          setUser(null);
+        setUser(null);
         setAuthError(null);
         return;
       }
@@ -130,7 +130,7 @@ export const FocusgramAuthProvider: React.FC<{ children: React.ReactNode }> = ({
         return;
       }
 
-        const verifiedUser: FocusgramUser = {
+      const verifiedUser: FocusgramUser = {
         ...identity,
         // No bearer credential is retained in React profile state.
         token: '',
@@ -197,7 +197,6 @@ export const FocusgramAuthProvider: React.FC<{ children: React.ReactNode }> = ({
     }).catch(() => {});
 
     clearStoredAuth();
-    pendingTokenRef.current = null;
     setUser(null);
     setAuthError(null);
   }, []);
