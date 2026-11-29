@@ -114,6 +114,7 @@ Workflow evidence:
 - Initial verification run #8: https://github.com/Code-Plus-Academy/simularena/actions/runs/46236915190
 - Latest code/documentation head run #12: https://github.com/Code-Plus-Academy/simularena/actions/runs/46237418572
 - Latest cookie-only auth implementation and audit report run #13: https://github.com/Code-Plus-Academy/simularena/actions/runs/46237632212
+- Latest code head, including local credential purge, run #15: https://github.com/Code-Plus-Academy/simularena/actions/runs/46237834051
 
 Both runs passed the authentication-policy tests and production build on Node.js 18, 20 and 22.
 
