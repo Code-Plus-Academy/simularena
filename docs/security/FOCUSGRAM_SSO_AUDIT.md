@@ -77,8 +77,8 @@ The backend's current state/code service also performs separate get and delete o
 - Requires an ID and syntactically valid email in the verified identity payload.
 - Fails closed for 401/403, malformed identity, timeout, network, CORS and server failures.
 - Provides a retry action without unlocking the application.
-- Removes untrusted URL `user` payloads and strips legacy credential parameters from the visible URL.
-- Keeps a just-returned legacy token in memory for retries only; it does not accept a cached profile.
+- Removes untrusted URL `user` payloads and strips legacy credential parameters from the visible URL. The coordinated FocusGram frontend no longer sends those credentials for password login or registration.
+- Does not read a bearer token from URL parameters or localStorage; `/auth/me` is called with `credentials: 'include'` and the HttpOnly session cookie.
 - Removes legacy access-token/profile storage from Simulation Arena localStorage. Persistent access is expected to be backed by FocusGram's HttpOnly `cpa_token` cookie.
 - Sends a best-effort server logout request and clears local UI state.
 - Replaces the old gate with a high-contrast, mobile-friendly, explicit FocusGram verification screen.
@@ -110,7 +110,11 @@ GitHub Actions run #8 executed the new `npm run test:auth-security` step and the
 - Node.js 20.x: authentication policy tests passed (3/3 in the captured TAP output); production build passed.
 - Node.js 22.x: authentication policy tests passed; production build passed.
 
-Workflow evidence: https://github.com/Code-Plus-Academy/simularena/actions/runs/46236915190
+Workflow evidence:
+- Initial verification run #8: https://github.com/Code-Plus-Academy/simularena/actions/runs/46236915190
+- Latest code/documentation head run #12: https://github.com/Code-Plus-Academy/simularena/actions/runs/46237418572
+
+Both runs passed the authentication-policy tests and production build on Node.js 18, 20 and 22.
 
 The test suite currently contains three focused identity-normalization tests. It is not a substitute for integration tests of the provider, cookie/session, OAuth or protected API boundary. The workflow's `npm install` reported 5 dependency advisories (1 moderate, 3 high, 1 critical); their package identities and exploitability have not yet been reviewed. Do not describe dependencies as audit-clean.
 
