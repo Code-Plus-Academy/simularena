@@ -303,7 +303,7 @@ export const FocusgramAccountDrawer: React.FC<FocusgramAccountDrawerProps> = ({
             className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 text-rose-400 hover:text-rose-300 text-xs font-semibold transition-all"
           >
             <IconLogout className="w-3.5 h-3.5" />
-            <span>Sign Out of FocusGram</span>
+            <span>Sign Out of Simulation Arena</span>
           </button>
         </div>
       </div>

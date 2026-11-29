@@ -284,7 +284,7 @@ export const GlobalNavigationBar: React.FC<GlobalNavigationBarProps> = ({
                   className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors"
                 >
                   <IconLogout className="w-3.5 h-3.5" />
-                  <span>Sign Out of Focusgram</span>
+                  <span>Sign Out of Simulation Arena</span>
                 </button>
               </div>
             </div>

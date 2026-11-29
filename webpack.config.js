@@ -6,7 +6,7 @@ execSync('npm run build', { stdio: 'inherit' });
 
 module.exports = {
   mode: 'production',
-  entry: path.resolve(__dirname, 'next-env.d.ts'),
+  entry: path.resolve(__dirname, 'next.config.mjs'),
   output: {
     path: path.resolve(__dirname, '.next', 'cache'),
     filename: 'ci-bundle.js',
