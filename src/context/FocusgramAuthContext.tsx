@@ -92,11 +92,11 @@ export const FocusgramAuthProvider: React.FC<{ children: React.ReactNode }> = ({
         params.get('token') ||
         params.get('cpa_access_token') ||
         params.get('focusgram_token');
-      const storedToken =
-        localStorage.getItem('focusgram_token') ||
-        localStorage.getItem('cpa_access_token');
       if (urlToken) pendingTokenRef.current = urlToken;
-      activeToken = urlToken || storedToken || pendingTokenRef.current;
+      activeToken = urlToken || pendingTokenRef.current;
+      // Retire legacy browser-stored bearer tokens. A persistent FocusGram
+      // session must be supplied by the HttpOnly cookie, not localStorage.
+      clearStoredAuth();
 
       // Remove credential/profile material from the visible URL immediately.
       // Bearer query handoff is retained only as a temporary compatibility
@@ -151,25 +151,14 @@ export const FocusgramAuthProvider: React.FC<{ children: React.ReactNode }> = ({
       pendingTokenRef.current = null;
       const verifiedUser: FocusgramUser = {
         ...identity,
-        token: activeToken || '',
+        // No bearer credential is retained in React profile state.
+        token: '',
         authenticatedAt: new Date().toISOString(),
       };
 
-      // Persist a supplied token only after the authorization server confirms it.
-      // Do not persist a user profile as an authentication credential.
-      if (activeToken) {
-        try {
-          localStorage.setItem('focusgram_token', activeToken);
-          localStorage.setItem('cpa_access_token', activeToken);
-        } catch {
-          setUser(null);
-          setAuthError('Secure session storage is unavailable in this browser. Sign in again or enable site storage.');
-          return;
-        }
-      }
-      try {
-        localStorage.removeItem('cpa_user');
-      } catch {}
+      // Keep bearer credentials out of localStorage and React profile state.
+      // Durable session continuity must come from the server's HttpOnly cookie.
+      clearStoredAuth();
       setUser(verifiedUser);
     } catch (error) {
       // Fail closed on offline, timeout, DNS, CORS and 5xx failures. A cached
@@ -215,6 +204,17 @@ export const FocusgramAuthProvider: React.FC<{ children: React.ReactNode }> = ({
   }, [verifySession]);
 
   const logout = useCallback(() => {
+    // Revoke the server session as well as clearing local UI state. The endpoint
+    // accepts the HttpOnly cpa_token cookie and is intentionally best-effort so
+    // logout remains immediate if the network is unavailable.
+    void fetch(`${CPA_API_BASE_URL}/auth/logout`, {
+      method: 'POST',
+      credentials: 'include',
+      headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+      body: '{}',
+      keepalive: true,
+    }).catch(() => {});
+
     clearStoredAuth();
     pendingTokenRef.current = null;
     setUser(null);
