@@ -6,7 +6,8 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "test": "npx tsx --test bio/MITOSIS-/tests/*.test.ts"
+    "test": "npx tsx --test bio/MITOSIS-/tests/*.test.ts",
+    "test:auth-security": "npx tsx --test src/context/focusgramAuthPolicy.test.ts"
   },
   "dependencies": {
     "@react-three/drei": "^10.7.9",
