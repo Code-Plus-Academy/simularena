@@ -105,7 +105,16 @@ The backend's current state/code service also performs separate get and delete o
 
 ## Verification status
 
-The focused test script was added but has not been executed in this GitHub-only editing environment. The full `npm test`, `npm run test:auth-security`, `npx tsc --noEmit`, and `npm run build` must run in CI or a repository checkout before merge.
+GitHub Actions run #8 executed the new `npm run test:auth-security` step and the existing production build matrix:
+- Node.js 18.x: authentication policy tests passed; production build passed.
+- Node.js 20.x: authentication policy tests passed (3/3 in the captured TAP output); production build passed.
+- Node.js 22.x: authentication policy tests passed; production build passed.
+
+Workflow evidence: https://github.com/Code-Plus-Academy/simularena/actions/runs/46236915190
+
+The test suite currently contains three focused identity-normalization tests. It is not a substitute for integration tests of the provider, cookie/session, OAuth or protected API boundary. The workflow's `npm install` reported 5 dependency advisories (1 moderate, 3 high, 1 critical); their package identities and exploitability have not yet been reviewed. Do not describe dependencies as audit-clean.
+
+Still required: broader `npm test`, authorization/session integration tests, cookie-domain validation, direct protected API authorization tests, and deployed negative/positive authentication verification.
 
 Production verification still required:
 - No session and no cookie → access denied.
