@@ -11,7 +11,7 @@ The original Simulation Arena authentication guard contained a fail-open path. I
 
 This was not a reliable authentication boundary. The immediate remediation removes those guest/demo paths and allows the protected UI to render only after a successful, structurally valid FocusGram `/auth/me` response. Network errors, timeouts, 5xx responses and invalid identity payloads leave the guard locked. The UI is redesigned to clearly require FocusGram sign-in.
 
-This branch is an important containment step, not the complete end-to-end SSO security project. The legacy FocusGram-to-Simulation Arena redirect still passes bearer tokens in query parameters. A dedicated browser Authorization Code + PKCE S256 flow and exact application callback registration are tracked separately in Backend #77 and Frontend #45.
+This branch is an important containment step, not the complete end-to-end SSO security project. Password/registration redirects no longer carry bearer tokens or user JSON; Simulation Arena rejects legacy query-string credentials and verifies only the HttpOnly API session cookie. A dedicated browser Authorization Code + PKCE S256 flow and exact application callback registration—particularly for Google/GitHub—are tracked separately in Backend #77 and Frontend #45.
 
 ## Evidence reviewed
 
@@ -60,7 +60,7 @@ A React guard is useful for access UX but is not a server-side authorization bou
 ### High: existing FocusGram redirect exposes credentials in URLs
 The current FocusGram frontend login and registration completion code appends `token`, `cpa_access_token` and serialized `user` data to the redirect URL. URL credentials can leak through browser history, referrers, logs, analytics and copied URLs.
 
-Simulation Arena currently strips those query parameters as soon as it initializes and verifies the token against FocusGram, but stripping after navigation does not undo prior URL exposure. This branch deliberately does not claim to solve that issue.
+Simulation Arena currently strips those query parameters as soon as it initializes and verifies the token against FocusGram, but stripping after navigation does not undo prior URL exposure. The coordinated frontend and Simulation Arena changes now stop the password/registration redirect from passing those credentials; full OAuth app handoff still requires PKCE.
 
 ### High: browser SSO PKCE is still missing
 Backend issue #24 and PR #43 improved OAuth state validation, allowlisted web origins and mobile one-time codes. Their PR description explicitly records that PKCE was deferred for the mobile flow. They do not provide the complete app-bound browser handoff now required by Simulation Arena.
@@ -97,7 +97,7 @@ The backend's current state/code service also performs separate get and delete o
 
 ## Important compatibility and residual risks
 
-1. **Legacy bearer-token handoff remains temporarily supported.** Simulation Arena can read a token returned in the query string, remove it from the visible URL and verify it. This is transitional compatibility only. A proper browser code + PKCE transaction must replace it.
+1. **Password/registration bearer-token URL handoff has been removed in the coordinated frontend branch.** FocusGram login and registration now strip legacy `token`, access/refresh-token aliases, `cpa_access_token`, `focusgram_token` and serialized `user` parameters before navigating to another application. Simulation Arena no longer accepts query-string bearer tokens; it authenticates only through a credentialed `/auth/me` request using the backend's HttpOnly `cpa_token` cookie. Old bookmarked links containing tokens are cleaned from the address bar and are not accepted as authentication. Google/GitHub browser app callbacks still require the dedicated Authorization Code + PKCE flow in Backend #77.
 2. **Cookie delivery must be verified on the production domains.** The backend auth middleware accepts the `cpa_token` cookie, and its cookie helper marks cookies HttpOnly and Secure in production. Confirm that production cookie domain, SameSite, Secure, CORS and credentials settings allow the Simulation Arena host to send that cookie to the API. If not, the correct outcome from this branch is a locked login screen, not a localStorage fallback.
 3. **Client-only UI guard limitation remains.** Server routes and APIs must independently authorize users. Static client code can be downloaded by a browser; don't claim that a React guard makes source code inaccessible.
 4. **The FocusGram login screen and redirect flow are coordinated in Frontend #45.** UI improvements are separate from the PKCE migration.
