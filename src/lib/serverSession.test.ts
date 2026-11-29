@@ -79,16 +79,21 @@ test('sanitizeReturnTo allows relative routes, blocks open redirects, and strips
   assert.equal(sanitizeReturnTo('/lab\r\nInjected: 1'), '/');
 });
 
-test('resolveAppOriginFromRequest never trusts spoofed Host headers', () => {
-  const spoofedReq = new Request('https://simularena.vercel.app/api/auth/login', {
+test('resolveAppOriginFromRequest never trusts spoofed Host headers and supports canonical Simulation Arena origins', () => {
+  const spoofedReq = new Request('https://evil-attacker.example/api/auth/login', {
     headers: { host: 'evil-attacker.example', 'x-forwarded-host': 'evil-attacker.example' },
   });
-  assert.equal(resolveAppOriginFromRequest(spoofedReq), 'https://simularena.vercel.app');
+  assert.equal(resolveAppOriginFromRequest(spoofedReq), 'https://simulationarena.codeplusacademy.in');
 
-  const prodReq = new Request('https://simularena.vercel.app/api/auth/login', {
+  const customDomainReq = new Request('https://simulationarena.codeplusacademy.in/api/auth/login', {
+    headers: { host: 'simulationarena.codeplusacademy.in' },
+  });
+  assert.equal(resolveAppOriginFromRequest(customDomainReq), 'https://simulationarena.codeplusacademy.in');
+
+  const vercelReq = new Request('https://simularena.vercel.app/api/auth/login', {
     headers: { host: 'simularena.vercel.app' },
   });
-  assert.equal(resolveAppOriginFromRequest(prodReq), 'https://simularena.vercel.app');
+  assert.equal(resolveAppOriginFromRequest(vercelReq), 'https://simularena.vercel.app');
 });
 
 test('isSameOriginMutation blocks cross-site requests and allows matching Origin', () => {

@@ -16,7 +16,7 @@ All guest/demo identities (`DEFAULT_DEMO_USERS`, `demoLogin()`, `fg_demo_*`), ca
 
 A visitor cannot access any protected Simulation Arena laboratory UI or API without:
 1. A verified active FocusGram identity session (`cpa_token` / MFA / OAuth on `https://www.codeplusacademy.in`),
-2. An atomic single-use PKCE `S256` code exchange against FocusGram Backend (`POST /api/auth/sso/token`) bound to exact registered client `simulation_arena` and exact callback URI `https://simularena.vercel.app/api/auth/callback`, and
+2. An atomic single-use PKCE `S256` code exchange against FocusGram Backend (`POST /api/auth/sso/token`) bound to exact registered client `simulation_arena` and exact callback URIs (`https://simulationarena.codeplusacademy.in/api/auth/callback` and `https://simularena.vercel.app/api/auth/callback`), and
 3. An encrypted (`AES-256-GCM`) first-party HttpOnly session cookie (`sa_session`) on Simulation Arena continuously verified server-side against `GET /api/auth/sso/session`.
 
 ---
@@ -24,12 +24,8 @@ A visitor cannot access any protected Simulation Arena laboratory UI or API with
 ## Live domain & cookie architecture findings
 
 Inspection of deployment configuration and live DNS/TLS revealed two critical architectural constraints:
-1. **Deployed hostname:** `Code-Plus-Academy/simularena` is hosted at **`https://simularena.vercel.app`** (`simularena.codeplusacademy.in` does not resolve in DNS).
-2. **Cookie domain isolation:** `Back-end/backend/.env` configures `COOKIE_DOMAIN=.codeplusacademy.in` (`SameSite=none; Secure`). Because `simularena.vercel.app` is cross-site relative to `.codeplusacademy.in`, relying purely on browser third-party cookie delivery for `cpa_token` fails under modern browser tracking prevention.
-
-The BFF pattern (`src/app/api/auth/*` on `simularena`) solves both constraints cleanly:
-- Same-origin `sa_session` (`HttpOnly`, `Secure`, `SameSite=Lax`, `AES-256-GCM`) is reliable across all browsers on `simularena.vercel.app`.
-- Server-to-server code exchange and session introspection against `api.codeplusacademy.in` keep all tokens and PKCE verifiers out of browser JS, `localStorage`, and URLs.
+1. **Production hostnames:** Simulation Arena supports the primary academy domain **`https://simulationarena.codeplusacademy.in`** alongside the Vercel deployment origin **`https://simularena.vercel.app`**.
+2. **Cookie domain isolation:** `Back-end/backend/.env` configures `COOKIE_DOMAIN=.codeplusacademy.in` (`SameSite=none; Secure`). Using the BFF pattern (`sa_session` on the Simulation Arena origin + server-to-server code exchange/introspection with `api.codeplusacademy.in`) guarantees reliable auth on both `simulationarena.codeplusacademy.in` and `simularena.vercel.app` regardless of browser third-party cookie restrictions.
 
 ---
 

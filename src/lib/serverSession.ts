@@ -262,7 +262,10 @@ export function getFocusgramApiBaseUrl(): string {
 }
 
 export function getAllowedAppOrigins(): Set<string> {
-  const allowed = new Set<string>(['https://simularena.vercel.app']);
+  const allowed = new Set<string>([
+    'https://simulationarena.codeplusacademy.in',
+    'https://simularena.vercel.app',
+  ]);
   const configuredOrigin =
     process.env.SIMULARENA_ORIGIN || process.env.NEXT_PUBLIC_APP_URL;
   if (configuredOrigin) {
@@ -322,7 +325,7 @@ export function resolveAppOriginFromRequest(request: Request): string {
     }
   }
 
-  return 'https://simularena.vercel.app';
+  return 'https://simulationarena.codeplusacademy.in';
 }
 
 export function isSameOriginMutation(request: Request): boolean {
